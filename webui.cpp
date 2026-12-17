@@ -20,14 +20,13 @@ static bool s_started = false;
 static String s_uploadError;
 static bool s_uploadDone = false;
 static volatile uint32_t s_factoryResetAt = 0;
-static uint32_t s_iconVer = 1;
 static Preferences s_ui;     // "ui": accent colour
 static String s_accent;      // "" = default
 
 AsyncWebServer &server() { return s_server; }
 bool started() { return s_started; }
 String accent() { return s_accent; }
-void setIconVersion(uint32_t v) { s_iconVer = v; }
+void addIconRoutes();   // icons.cpp
 
 // ---- hooks: the project's versions replace these --------------------------------
 
@@ -47,7 +46,7 @@ void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data,
     struct Patch { const char *data; size_t len; size_t at[4]; int n; char ver[9]; };
     auto p = std::make_shared<Patch>();
     p->data = data; p->len = strlen(data); p->n = 0;
-    snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(s_iconVer % 100000000UL));
+    snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(iconVersion() % 100000000UL));
     for (const char *f = strstr(data, "ICONVER0"); f && p->n < 4; f = strstr(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
     AsyncWebServerResponse *r = req->beginResponse(type, p->len, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
       const size_t n = std::min(maxLen, p->len - index);
@@ -189,7 +188,9 @@ static Need needFor(const String &url) {
   if (url == "/network" || url == "/update" || url.startsWith("/api/fw") || url == "/api/status" ||
       url == "/api/scan" || url == "/api/wifi" || url == "/api/hostname" || url == "/api/forget" ||
       url == "/api/restart" || url == "/api/backup" || url.startsWith("/api/restore") ||
-      url == "/api/settings/ui" || url.startsWith("/api/users/")) return Need::Admin;
+      url == "/api/settings/ui" || url.startsWith("/api/settings/icon") || url.startsWith("/api/users/")) return Need::Admin;
+  if (url == "/favicon.ico" || url == "/tab-32.png" || url == "/tab-48.png" || url == "/manifest.json" ||
+      url.startsWith("/icon-")) return Need::Public;
   return appNeed(url);
 }
 
@@ -433,6 +434,7 @@ void begin() {
 
 void start() {
   addAssetRoutes();
+  addIconRoutes();
   addAuthRoutes();
   addFirmwareRoutes();
   addNetworkRoutes();

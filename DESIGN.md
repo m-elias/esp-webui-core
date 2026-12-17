@@ -27,6 +27,13 @@ shared code, not in one project.
 
 ## Forms
 
+- **Save per part.** Each part that can be changed on its own (a card, or an item in
+  a list) has its own Save button beside it (in a list: Save and Remove together).
+  The Save button is only enabled when there's something to save, and a "Not saved"
+  badge (or "New, not saved") shows just below that Save button until it is. Saving one part never
+  saves or throws away unsaved changes in another.
+- **Pick-and-go settings save themselves.** A single choice such as a drop-down
+  (time zone) saves when it's picked, with a "Saved when you pick it." hint.
 - **Fill once.** A form takes its values from the device once, when the page opens.
   Refreshes after that never write into a field, so nothing changes under the person
   typing (the Network page's device-name bug).
@@ -51,6 +58,24 @@ shared code, not in one project.
   the main network every 2 minutes and goes back when it's in range.
 - Signing out all devices also closes their open pages and connections
   (`appSignedOut`), so everything has to sign in again.
+
+## Icons
+
+- **Optional.** A project without icons gets none: the icon addresses answer "no
+  content" and browsers show their own blank icon, phones make one from the page.
+  Nothing breaks.
+- **Tab icon** (32 and 48 px PNG): a small, simple shape; the whole square may be
+  used, since browsers don't crop it.
+- **Home-screen icon** (180, 192 and 512 px PNG): a filled background (transparent
+  corners turn black on some phones) and the subject inside the middle 80%, because
+  phones cut it to their own shape (circle, squircle, rounded square).
+- **Name under it** (`WEBUI_SHORT_NAME`): about 12 letters at most.
+- **A new picture gets a new version** (`?v=` on its address, from the upload
+  counter), so phones that kept the old one fetch the new one.
+- **Upload card** (`WEBUI_CARD_ICON`): the picture is kept on the device; "Default
+  icon" goes back to the project's own (or to none).
+- A project that shouldn't be added to home screens sets `WEBUI_HOMESCREEN 0`: pages
+  then link only the tab icon.
 
 ## Wording
 

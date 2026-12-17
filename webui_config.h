@@ -37,7 +37,17 @@
 #define WEBUI_APP_NAMESPACES
 #endif
 
-// Extra <head> markup on every page (home-screen icons, manifest, an app stylesheet).
+// Home screens: 1 = pages link the home-screen icon and app manifest ("Add to Home
+// screen" makes an app-like shortcut); 0 = tab icon only.
+#ifndef WEBUI_HOMESCREEN
+#define WEBUI_HOMESCREEN 1
+#endif
+// The name under the home-screen icon (keep it short: phones cut it at ~12 letters).
+#ifndef WEBUI_SHORT_NAME
+#define WEBUI_SHORT_NAME APP_NAME
+#endif
+
+// Extra <head> markup on every page (e.g. an app stylesheet).
 #ifndef WEBUI_HEAD_EXTRA
 #define WEBUI_HEAD_EXTRA ""
 #endif
