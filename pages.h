@@ -332,7 +332,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     </div>
   </div>
 
-  <div class="card-cols">
+  <div class="cards">
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Install an update</h2>
     <div class="form-group">
@@ -356,7 +356,6 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     <button class="touch-button secondary" id="rbBtn" onclick="rollback()">Switch back</button>
     <p class="hint" id="rbHint">Restarts into the previous firmware. Your settings are kept.</p>
   </div>
-  </div>
   <div class="card" id="backup">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup &amp; restore</h2>
     <p class="hint">)rawliteral" WEBUI_BACKUP_WHAT R"rawliteral( Keep it somewhere safe; restoring it brings it back, on this device or a replacement.</p>
@@ -371,6 +370,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     </div>
     <input type="file" id="rsFile" accept=".json,application/json" style="display:none" onchange="restoreFile(this.files[0]);this.value=''">
     <p class="ed-note" id="rsNote"></p>
+  </div>
   </div>
 </div>
 <script src="/restore.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
