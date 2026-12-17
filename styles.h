@@ -518,7 +518,7 @@ select { padding-right:48px; cursor:pointer;
 .card > .status-item + .touch-button, .card > .hint + .touch-button { margin-top:12px; }   /* e.g. Sign out under "Signed in as" */
 /* Info rows as small tiles. Flex-wrap: each row's tiles stretch to fill
    the width, so there are never empty gaps (2 across on a phone). */
-.tiles { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 12px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; margin:4px 0 12px; }   /* a short last row keeps the column width */
 .tiles .status-item { flex:1 1 140px; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:4px;
   background:#1d2532; border:0 !important; border-radius:10px; padding:8px 12px; margin:0; min-width:0; }
 .tiles .status-item > span:first-child { font-size:.8em; color:#93a0b3; }
@@ -588,7 +588,7 @@ select { padding-right:48px; cursor:pointer;
 .strips.rows .strip .v { width:52px; }
 .strips.cols .strip .v { font-size:.85em; }
 .badge.bad { background:#b03a2e; color:var(--on-color); }
-.tiles.counters .status-item { flex:1 1 100px; }
+.tiles.counters { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); }
 .tiles .status-item.bad > span:last-child { color:#ff8a7a; font-weight:bold; }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 10px; }
 .chip { border:1px solid #3a4658; background:#1a2230; color:#d5dbe2; border-radius:16px; padding:6px 12px;

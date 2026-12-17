@@ -104,9 +104,10 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
       <div class="status-item"><span>Signal</span><span id="rssi">…</span></div>
       <div class="status-item"><span>Access point</span><span id="ap">…</span></div>
       <div class="status-item"><span>Address</span><span id="addr">…</span></div>
+      <div class="status-item"><span>Running for</span><span id="upt">…</span></div>
     </div>
     <button class="touch-button secondary" id="pinBtn" onclick="navSetPin(!navPinned())">Pin to top of every page</button>
-    <p class="hint">Keeps the connection and address under the tabs on every page. Only on this browser.</p>
+    <p class="hint">Keeps the connection, address, running time and firmware version under the tabs on every page. Only on this browser.</p>
   </div>
 
   <div class="card-cols">
@@ -206,6 +207,7 @@ async function load(){
     $('saved').textContent=s.ssid||'none';
     $('saved2').textContent=s.backup||'none';
     $('rssi').innerHTML=s.linked?sigHtml(s.rssi):'—';
+    $('upt').textContent=upFor(s.uptime);
     $('ap').textContent=s.bssid?s.bssid+' · channel '+s.channel:'—';
     $('addr').innerHTML=addrLinks(s);
     if(joining && s.linked && s.ssid==joining && s.mode=='hotspot'){
@@ -292,6 +294,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
   <div class="card">
     <div class="tiles">
       <div class="status-item"><span>Running</span><span id="ver">…</span></div>
+      <div class="status-item"><span>Running for</span><span id="uptime">…</span></div>
       <div class="status-item"><span>Built</span><span id="built">…</span></div>
       <div class="status-item"><span>Board</span><span id="chip">…</span></div>
       <div class="status-item"><span>State</span><span id="state">…</span></div>
@@ -354,6 +357,7 @@ async function load(){
 function render(f){
     info=f;
     $('ver').textContent=f.version; $('built').textContent=f.built; $('chip').textContent=f.chip;
+    $('uptime').textContent=upFor(f.uptime);
     $('state').innerHTML=f.pendingVerify?'<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>';
     const o=f.other;
     if(o&&o.hasImage){
@@ -600,6 +604,12 @@ function sigHtml(r){if(!r)return '—';
 const L=r>=-55?['Excellent','#27ae60']:r>=-67?['Good','#7cb342']:r>=-75?['Weak','#f39c12']:['Poor','#e74c3c'];
 const w=Math.max(5,Math.min(100,(r+90)*2));
 return '<span class="sig"><span class="sigbar"><i style="width:'+w+'%;background:'+L[1]+'"></i></span>'+L[0]+' · '+r+' dBm</span>';}
+// Seconds as "3 d 4 h", "2 h 15 min", "12 min", "45 s" (how long the device has been running).
+function upFor(s){
+  if(s==null) return '—';
+  const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60);
+  return d?d+' d '+h+' h':h?h+' h '+m+' min':m?m+' min':s+' s';
+}
 
 // ---- shared cards (pages.h WEBUI_CARD_*): they talk to the page's #msg box ----
 const wui={
@@ -679,6 +689,7 @@ const char WEBUI_NAV_JS[] PROGMEM = R"rawliteral(
         s.mode=='hotspot'&&!s.linked?`<b>Hotspot</b> ${esc(s.hotspot)} · ${esc(s.ip)}`:
         s.linked?`<span class="dot ${q}"></span><b>${esc(s.active||s.ssid)}</b>${s.onBackup?' (backup)':''} · ${s.rssi} dBm · ${esc(s.ip)}`:
         '<span class="dot bad"></span>Connecting…';
+      if(s.uptime!=null) l.innerHTML+=` <span class="pinfw">· up ${upFor(s.uptime)}</span>`;
       if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(s.fw)}</span>`;
     }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
   }

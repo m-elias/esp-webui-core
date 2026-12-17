@@ -15,6 +15,7 @@
 #include "webui_config.h"
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <esp_timer.h>
 #include <esp_app_format.h>
 #include <esp_chip_info.h>
 #include <Preferences.h>
@@ -249,6 +250,7 @@ String infoJson() {
   j += "\"version\":\"" FW_VERSION "\",";
   j += "\"built\":\"" __DATE__ " " __TIME__ "\",";
   j += "\"chip\":\"" + String(ESP.getChipModel()) + "\",";
+  j += "\"uptime\":" + String((uint32_t)(esp_timer_get_time() / 1000000)) + ",";   // seconds since start
   j += "\"pendingVerify\":" + String(s_pendingVerify ? "true" : "false") + ",";
   j += "\"running\":" + slotJson(running) + ",";
   j += "\"other\":" + slotJson(other);
