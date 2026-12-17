@@ -218,8 +218,6 @@ function badgeFor(s){
 }
 function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
 
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';
-  window.scrollTo(0,0);}
 function togglePw(){const p=$('pass');p.type=p.type=='password'?'text':'password';$('pwBtn').textContent=p.type=='password'?'Show':'Hide';}
 async function post(url,data){
   const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});
@@ -378,7 +376,6 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
 <script src="/restore.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 let info=null, busy=false;
 async function load(){
   try{
@@ -501,7 +498,6 @@ const char WEBUI_SETUP_PAGE[] PROGMEM = PAGE_HEAD("Setup - " APP_NAME) R"rawlite
 </div>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 async function create(){
   const pw=$('pw').value;
   if(pw.length<8){msg('Use at least 8 characters.',false);return;}
@@ -552,7 +548,6 @@ const $=id=>document.getElementById(id);
 const q=new URLSearchParams(location.search);
 const next=(q.get('next')||'/').startsWith('/')?(q.get('next')||'/'):'/';
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 function who(){ return $('whoG').style.display=='none'?'admin':$('who').value; }
 function hint(){
   $('pwHint').textContent=who()=='admin'?'Admin password.':')rawliteral" WEBUI_ACCOUNT_FORGOT R"rawliteral(';
@@ -644,10 +639,20 @@ function upFor(s){
   return d?d+' d '+h+' h':h?h+' h '+m+' min':m?m+' min':s+' s';
 }
 
+// Messages: a notice floating at the bottom of the screen, so the page never jumps.
+// Done (green) goes after 4 s; a problem (red) stays until tapped or the next message.
+function msg(t,ok){
+  let m=document.getElementById('msg');
+  if(!m){ m=document.createElement('div'); m.id='msg'; document.body.appendChild(m); }
+  m.textContent=t; m.className='status '+(ok?'success':'error'); m.style.display='block';
+  m.title=ok?'':'Tap to close'; m.onclick=()=>{ m.style.display='none'; };
+  clearTimeout(msg.t); if(ok) msg.t=setTimeout(()=>{ m.style.display='none'; },4000);
+}
+
 // ---- shared cards (pages.h WEBUI_CARD_*): they talk to the page's #msg box ----
 const wui={
   $:id=>document.getElementById(id),
-  msg(t,ok){const m=wui.$('msg');if(!m)return;m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);},
+  msg(t,ok){ msg(t,ok); },
   async post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};},
   async setAdmin(){
     const $=wui.$, next=$('wuiNw').value;
