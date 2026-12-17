@@ -515,6 +515,8 @@ select { padding-right:48px; cursor:pointer;
    card straight under the one before it, so short and tall cards leave no gaps.
    Reading order runs down the first column, then the next. */
 .cards { columns:400px; column-gap:15px; }
+/* Wide screens: room for a third column of cards (and wider rows elsewhere). */
+@media (min-width:1400px) { .container { max-width:1340px; } }
 .cards > .card, .cards > * > .card, .cards > .info { break-inside:avoid; margin:0 0 15px; }
 .cards > .card:first-child { margin-top:0; }
 .card-cols > .card { flex:1 1 300px; margin:0; min-width:0; }
