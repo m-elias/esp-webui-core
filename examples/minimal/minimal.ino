@@ -23,7 +23,7 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
 <body><div class="container">
   <div id="msg" class="status"></div>
   <div class="card-cols">)rawliteral"
-  WEBUI_CARD_ACCENT WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN WEBUI_CARD_ADMIN_PASSWORD WEBUI_CARD_DEVICE("")
+  WEBUI_CARD_ACCENT WEBUI_CARD_ICON WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN WEBUI_CARD_ADMIN_PASSWORD WEBUI_CARD_DEVICE("")
   R"rawliteral(</div>)rawliteral" WEBUI_RECOVERY_INFO R"rawliteral(
 </div></body></html>)rawliteral";
 

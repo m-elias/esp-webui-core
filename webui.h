@@ -39,7 +39,16 @@ void redirect(AsyncWebServerRequest *r, const String &to);
 String formArg(AsyncWebServerRequest *r, const char *name);
 int    intArg(AsyncWebServerRequest *r, const char *name, int def);
 String accent();                    // "" = default
-void   setIconVersion(uint32_t v);  // pages put it in place of ICONVER0 (home-screen icon links)
+uint32_t iconVersion();             // changes with each icon upload; pages carry it as ?v=
+
+// ---- icons (optional): the project's own PNGs ---------------------------------------
+// Without them (and without an uploaded picture) there is no icon: browsers show
+// their own blank one. Rules for drawing them: DESIGN.md.
+struct Image { const uint8_t *data; size_t len; };
+struct AppIcons {
+  Image tab32, tab48;                 // browser tabs: the whole square may be used
+  Image home180, home192, home512;    // home screens: subject inside the middle 80%, filled background
+};
 
 // ---- hooks: define any of these in the project (all optional) -----------------------
 Need appNeed(const String &url);                  // the project's own pages and APIs
@@ -47,5 +56,6 @@ void appStatus(String &json);                     // add fields to /api/status: 
 void appMe(String &json, const auth::Who &who);   // add fields to /api/me
 void appBackup(String &json, bool secrets);       // add the project's part to the backup file
 void appSignedOut(int user);                      // sign-out: close live connections (-1 = everyone)
+const AppIcons *appIcons();                       // the project's icons (default: none)
 
 }  // namespace webui

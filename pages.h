@@ -8,12 +8,27 @@
 // A card title (the look every card uses).
 #define WEBUI_H2 "<h2 style=\"color:#2c3e50;border-color:#ecf0f1\">"
 
+// Icon links (icons.cpp answers them; with no icon at all browsers show their own).
+#if WEBUI_HOMESCREEN
+#define WEBUI_ICON_LINKS \
+  "<link rel='icon' type='image/png' sizes='32x32' href='/tab-32.png'>" \
+  "<link rel='icon' type='image/png' sizes='48x48' href='/tab-48.png'>" \
+  "<meta name='apple-mobile-web-app-capable' content='yes'><meta name='mobile-web-app-capable' content='yes'>" \
+  "<meta name='apple-mobile-web-app-title' content='" WEBUI_SHORT_NAME "'>" \
+  "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png?v=ICONVER0'>" \
+  "<link rel='icon' type='image/png' sizes='192x192' href='/icon-192.png?v=ICONVER0'>"
+#else
+#define WEBUI_ICON_LINKS \
+  "<link rel='icon' type='image/png' sizes='32x32' href='/tab-32.png'>" \
+  "<link rel='icon' type='image/png' sizes='48x48' href='/tab-48.png'>"
+#endif
+
 // Shared <head>. The tab title becomes "<page> - <device name>" before anything shows
 // (by IP address, nav.js fills the name in from /api/status).
 #define PAGE_HEAD(title) \
   "<!DOCTYPE html><html><head><meta charset='UTF-8'>" \
   "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" \
-  "<meta name='theme-color' content='#111827'>" WEBUI_HEAD_EXTRA \
+  "<meta name='theme-color' content='#111827'>" WEBUI_ICON_LINKS WEBUI_HEAD_EXTRA \
   "<title>" title "</title><script>if(!/^[0-9.]+$/.test(location.hostname))" \
   "document.title=document.title.split(' - ')[0]+' - '+location.hostname.replace(/\\.local$/,'');</script>" \
   "<link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'><link rel='stylesheet' href='/theme.css'>" \
@@ -54,6 +69,23 @@
   "<div class='form-group'><label for='wuiNw2'>Type it again</label>" \
   "<input type='password' id='wuiNw2' maxlength='64' autocomplete='new-password'></div>" \
   "<button class='touch-button' onclick='wui.setAdmin()'>Change admin password</button></div>"
+
+// Home-screen icon: upload a picture (kept on the device), or go back to the built-in one.
+#define WEBUI_CARD_ICON \
+  "<div class='card' id='wuiIconCard'>" WEBUI_H2 "Home-screen icon</h2>" \
+  "<div class='row' id='wuiIconShapes' style='gap:14px;align-items:center;flex-wrap:wrap'>" \
+  "<img src='/icon-192.png' alt='' style='width:64px;height:64px;border-radius:22%;flex:none'>" \
+  "<img src='/icon-192.png' alt='' style='width:64px;height:64px;border-radius:34%;flex:none'>" \
+  "<img src='/icon-192.png' alt='' style='width:64px;height:64px;border-radius:50%;flex:none'></div>" \
+  "<p class='hint' id='wuiIconHint'>Shown when a phone adds this page to its home screen. Phones cut it to their own shape (as above), so keep what matters in the middle.</p>" \
+  "<div id='wuiIconUp'><div class='form-group' style='margin-top:10px'>" \
+  "<input type='file' id='wuiIconFile' accept='image/*' onchange='wui.pickIcon()'>" \
+  "<p class='hint'>Any square-ish picture; it's cropped to a square. Fill the whole square with a background (transparent parts get the colour below) and keep the subject inside the middle 80%.</p></div>" \
+  "<div class='status-item'><span>Background</span>" \
+  "<input type='color' id='wuiIconBg' value='#ffffff' style='width:72px;height:44px;border:0;background:none;padding:0' oninput='wui.drawIcon()'></div>" \
+  "<div class='btn-row' style='margin-top:10px'>" \
+  "<button class='touch-button' id='wuiIconSave' onclick='wui.saveIcon()' disabled>Save icon</button>" \
+  "<button class='touch-button secondary' onclick='wui.defaultIcon()'>Default icon</button></div></div></div>"
 
 // what: the project's own settings, e.g. ", the mixer settings" ("" for none)
 #define WEBUI_CARD_DEVICE(what) \
@@ -635,6 +667,51 @@ const wui={
     if(!r.ok){wui.msg(r.text,false);return;}
     wui.msg('Erasing and restarting. Set it up again at its address, or join the '+hotspot+'… hotspot and open http://192.168.4.1/',true);
   },
+  // ---- home-screen icon card ----
+  iconImg:null,
+  iconInfo:null,
+  showIcon(url,note){ wui.$('wuiIconShapes').querySelectorAll('img').forEach(i=>i.src=url); wui.$('wuiIconHint').textContent=note; },
+  async loadIcon(){
+    try{
+      const i=wui.iconInfo=await (await fetch('/api/settings/icon')).json();
+      if(!i.fs) wui.$('wuiIconUp').innerHTML='<p class="hint">This device has no room for a picture of its own.</p>';
+      if(!i.custom&&!i.builtIn){ wui.$('wuiIconShapes').style.display='none';
+        wui.$('wuiIconHint').textContent='No icon yet: phones make one from the page. Upload a picture to give it one.'; }
+    }catch(e){}
+  },
+  pickIcon(){
+    const f=wui.$('wuiIconFile').files[0]; if(!f) return;
+    const img=new Image();
+    img.onload=()=>{ wui.iconImg=img; wui.$('wuiIconShapes').style.display=''; wui.drawIcon(); wui.$('wuiIconSave').disabled=false; };
+    img.onerror=()=>wui.msg('That file isn\'t a picture this browser can read.',false);
+    img.src=URL.createObjectURL(f);
+  },
+  iconTo(size){
+    const c=document.createElement('canvas'); c.width=c.height=size;
+    const g=c.getContext('2d'), im=wui.iconImg;
+    g.fillStyle=wui.$('wuiIconBg').value; g.fillRect(0,0,size,size);
+    const s=Math.min(im.width,im.height);
+    g.drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,size,size);
+    return c;
+  },
+  drawIcon(){ if(wui.iconImg) wui.showIcon(wui.iconTo(192).toDataURL(),'New icon (not saved yet), as round, squircle and rounded-square phones would cut it.'); },
+  async saveIcon(){
+    const fd=new FormData();
+    // Android wants a large icon; JPEG keeps it small enough for the device.
+    let big=null;
+    for(const q of [0.92,0.85,0.75,0.6]){ big=await new Promise(res=>wui.iconTo(512).toBlob(res,'image/jpeg',q)); if(big.size<64*1024) break; }
+    fd.append('icon-512',big,'icon-512.jpg');
+    fd.append('icon-180',await new Promise(res=>wui.iconTo(180).toBlob(res,'image/png')),'icon-180.png');
+    const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
+    if(!r.ok){ wui.msg(await r.text(),false); return; }
+    wui.msg('Icon saved. Phones pick it up when the page is added to the home screen again.',true);
+    wui.showIcon('/icon-192.png?'+Date.now(),'Saved. Phones cut it to their own shape (as above).'); wui.$('wuiIconSave').disabled=true;
+  },
+  async defaultIcon(){
+    const r=await wui.post('/api/settings/icon/default',{});
+    wui.msg(r.ok?'Back to the built-in icon.':r.text,r.ok);
+    if(r.ok){ wui.showIcon('/icon-192.png?'+Date.now(),'Built-in icon.'); wui.iconImg=null; wui.loadIcon(); }
+  },
   accentDefault:'#4a8fcc',
   previewAccent(){ document.documentElement.style.setProperty('--accent',wui.$('wuiAccent').value); },
   pickAccent(){ wui.$('wuiAccentHex').value=wui.$('wuiAccent').value; wui.previewAccent(); },
@@ -649,6 +726,7 @@ const wui={
 document.addEventListener('DOMContentLoaded',()=>{
   if(wui.$('wuiSess')){ wui.loadMe(); setInterval(wui.loadMe,5000); }
   if(wui.$('wuiAccent')) wui.loadAccent();
+  if(wui.$('wuiIconCard')) wui.loadIcon();
 });
 )rawliteral";
 

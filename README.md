@@ -82,17 +82,27 @@ class="status"></div>`. A Settings page places the shared cards:
 fields, `appBackup(json, secrets)` the project's part of the backup,
 `appSignedOut(user)` close open live connections on a sign-out.
 
+**Icons** (optional): define `webui::appIcons()` returning the project's PNGs
+(`tab32`, `tab48`, `home180`, `home192`, `home512`; leave any out). Without them
+there's no icon and nothing breaks. `WEBUI_HOMESCREEN 0` turns off the home-screen
+links; `WEBUI_SHORT_NAME` is the name under the home-screen icon. The
+`WEBUI_CARD_ICON` card lets the admin upload a picture (needs a LittleFS partition).
+Rules: DESIGN.md.
+
 **Other accounts**: implement the functions in `accounts.h` (the soundboard's
 musicians do); without them only the admin can sign in.
 
 ## Shared URLs
 
-Pages: `/login`, `/setup`, `/network`, `/update`. Scripts and styles:
+Pages: `/login`, `/setup`, `/network`, `/update`. Icons: `/favicon.ico`,
+`/tab-32.png`, `/tab-48.png`, `/icon-180.png`, `/icon-192.png`, `/icon-512.png`,
+`/icon-512.jpg`, `/manifest.json`. Scripts and styles:
 `/touch.css`, `/theme.css`, `/webui.js`, `/nav.js`, `/restore.js`.
 APIs: `/api/status`, `/api/me`, `/api/login`, `/api/login/names`, `/api/logout`,
 `/api/setup`, `/api/setup/restore`, `/api/scan`, `/api/wifi`, `/api/hostname`,
 `/api/forget`, `/api/restart`, `/api/fw`, `/api/fw/upload`, `/api/fw/rollback`,
-`/api/backup`, `/api/restore/secrets`, `/api/settings/ui`, `/api/users/admin`,
+`/api/backup`, `/api/restore/secrets`, `/api/settings/ui`, `/api/settings/icon`,
+`/api/settings/icon/default`, `/api/users/admin`,
 `/api/users/signoutall`, `/api/users/factoryreset`.
 
 ## Building and testing

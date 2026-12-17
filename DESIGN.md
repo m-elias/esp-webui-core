@@ -52,6 +52,24 @@ shared code, not in one project.
 - Signing out all devices also closes their open pages and connections
   (`appSignedOut`), so everything has to sign in again.
 
+## Icons
+
+- **Optional.** A project without icons gets none: the icon addresses answer "no
+  content" and browsers show their own blank icon, phones make one from the page.
+  Nothing breaks.
+- **Tab icon** (32 and 48 px PNG): a small, simple shape; the whole square may be
+  used, since browsers don't crop it.
+- **Home-screen icon** (180, 192 and 512 px PNG): a filled background (transparent
+  corners turn black on some phones) and the subject inside the middle 80%, because
+  phones cut it to their own shape (circle, squircle, rounded square).
+- **Name under it** (`WEBUI_SHORT_NAME`): about 12 letters at most.
+- **A new picture gets a new version** (`?v=` on its address, from the upload
+  counter), so phones that kept the old one fetch the new one.
+- **Upload card** (`WEBUI_CARD_ICON`): the picture is kept on the device; "Default
+  icon" goes back to the project's own (or to none).
+- A project that shouldn't be added to home screens sets `WEBUI_HOMESCREEN 0`: pages
+  then link only the tab icon.
+
 ## Wording
 
 - Plain, short sentences in sentence case. Say what happened or what to do: "Use at
