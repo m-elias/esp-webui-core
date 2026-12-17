@@ -85,6 +85,11 @@ shared code, not in one project.
 - A project that shouldn't be added to home screens sets `WEBUI_HOMESCREEN 0`: pages
   then link only the tab icon.
 
+## Versions
+
+- Firmware versions show as `v0.3.27` everywhere (`fwv()` in /webui.js adds the `v`
+  if the build didn't), and builds are named the same way.
+
 ## Wording
 
 - Plain, short sentences in sentence case. Say what happened or what to do: "Use at

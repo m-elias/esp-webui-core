@@ -386,16 +386,16 @@ async function load(){
 }
 function render(f){
     info=f;
-    $('ver').textContent=f.version; $('built').textContent=f.built; $('chip').textContent=f.chip;
+    $('ver').textContent=fwv(f.version); $('built').textContent=f.built; $('chip').textContent=f.chip;
     $('uptime').textContent=upFor(f.uptime);
     $('state').innerHTML=f.pendingVerify?'<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>';
     const o=f.other;
     if(o&&o.hasImage){
       $('slotCard').style.display='block';
       const bad=o.state=='invalid'||o.state=='aborted';
-      $('otherVer').innerHTML=(o.version||'unknown')+(bad?' <span class="badge warn">not confirmed</span>':'');
+      $('otherVer').innerHTML=(fwv(o.version)||'unknown')+(bad?' <span class="badge warn">not confirmed</span>':'');
       $('rbBtn').style.display=bad?'none':'';
-      $('rbBtn').textContent='Switch back to '+(o.version||'previous');
+      $('rbBtn').textContent='Switch back to '+(fwv(o.version)||'previous');
       $('rbHint').textContent=bad?'That version was never confirmed (it crashed, hung, or was switched away from within 30 s). Upload it again to use it.':
         'Restarts into the previous firmware. Your settings are kept.';
     } else $('slotCard').style.display='none';
@@ -409,6 +409,7 @@ function done(text,ok){
 // Compares firmware slots, not version names, so re-installing the same
 // version (or a build with an unchanged name) is followed correctly.
 function follow(prevVer,prevSlot){
+  prevVer=fwv(prevVer);
   busy=true; quietLost=true;
   const t0=Date.now(); let wentDown=false, phase='restart', newVer=null;
   const tick=async()=>{
@@ -420,7 +421,7 @@ function follow(prevVer,prevSlot){
       $('progText').textContent='Restarting… '+secs+' s';
       if(f && (wentDown||secs>8)){
         if(f.running.label===prevSlot){ done('Still running '+prevVer+'. The new firmware did not start and was rolled back.',false); return; }
-        newVer=f.version; render(f);
+        newVer=fwv(f.version); render(f);
         if(!f.pendingVerify){ done('Now running '+newVer+'.',true); return; }
         phase='confirm';
       }
@@ -632,6 +633,8 @@ function sigHtml(r){if(!r)return '—';
 const L=r>=-55?['Excellent','#27ae60']:r>=-67?['Good','#7cb342']:r>=-75?['Weak','#f39c12']:['Poor','#e74c3c'];
 const w=Math.max(5,Math.min(100,(r+90)*2));
 return '<span class="sig"><span class="sigbar"><i style="width:'+w+'%;background:'+L[1]+'"></i></span>'+L[0]+' · '+r+' dBm</span>';}
+// Firmware versions read the same everywhere: "v0.3.27" (a leading v added if missing).
+function fwv(v){ return v&&/^\d/.test(v)?'v'+v:(v||''); }
 // Seconds as "3 d 4 h", "2 h 15 min", "12 min", "45 s" (how long the device has been running).
 function upFor(s){
   if(s==null) return '—';
@@ -774,7 +777,7 @@ const char WEBUI_NAV_JS[] PROGMEM = R"rawliteral(
         s.linked?`<span class="dot ${q}"></span><b>${esc(s.active||s.ssid)}</b>${s.onBackup?' (backup)':''} · ${s.rssi} dBm · ${esc(s.ip)}`:
         '<span class="dot bad"></span>Connecting…';
       if(s.uptime!=null) l.innerHTML+=` <span class="pinfw">· up ${upFor(s.uptime)}</span>`;
-      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(s.fw)}</span>`;
+      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(fwv(s.fw))}</span>`;
     }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
   }
   function pin(){
