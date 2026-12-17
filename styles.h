@@ -107,6 +107,13 @@ h2 {
     color: white;
 }
 
+/* The page's message box floats at the bottom of the screen (pages never jump to show it). */
+#msg.status {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(92vw, 560px); margin: 0; z-index: 1000; cursor: pointer;
+    box-shadow: 0 6px 24px rgba(0,0,0,.45);
+}
+
 /* Form elements */
 .form-group {
     margin: 15px 0;

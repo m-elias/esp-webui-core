@@ -19,8 +19,10 @@ shared code, not in one project.
   are grey (`secondary`); anything that erases or signs everyone out is red
   (`danger`) and asks for confirmation.
 - **Read-only values** are `.status-item` rows, or `.tiles` for a group of short ones.
-- **Messages** go in the `#msg` box at the top of the page (green for done, red for a
-  problem), and the page scrolls up to show it.
+- **Messages** float at the bottom of the screen (`msg()` in /webui.js, using the
+  page's `#msg` box): green for done (goes after 4 s), red for a problem (stays until
+  tapped). The page never scrolls or jumps to show one; pages don't define their own
+  `msg()`.
 - **Tabs.** Few enough to fit one row on a phone, with a short label for phones
   (`WEBUI_TABS`). Browser tabs read `<page> - <device name>`, set in the page head so
   the old name never shows.
