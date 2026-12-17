@@ -20,6 +20,10 @@
 //    often stay on a no-internet network until it disappears).
 //  - A DNS server answers every name with the hotspot IP, so phones show the
 //    setup page automatically (captive portal).
+//  - Backup network (optional): if the main network can't be joined within
+//    30 s, or is lost for 30 s, the backup is tried before the hotspot. While
+//    on the backup, the device looks for the main network every 2 minutes and
+//    goes back to it once it's in range.
 //  - Strongest access point: when several APs share the network name, join
 //    the strongest. While connected, if the signal is below "Good", scan
 //    every minute and move to an AP that is clearly stronger (roaming; the
@@ -45,13 +49,19 @@ static constexpr uint32_t ROAM_FIRST_MS       = 15000;   // first roaming check 
 static constexpr uint32_t ROAM_EVERY_MS       = 60000;   // then this often, while the signal is weak
 static constexpr int      ROAM_BELOW_DBM      = -67;     // only look for a better AP below this
 static constexpr int      ROAM_GAIN_DB        = 10;      // move only if the other AP is this much stronger
+static constexpr uint32_t MAIN_CHECK_MS       = 120000;  // on the backup: look for the main network this often
+static constexpr int      MAIN_BACK_DBM       = -75;     // go back to the main network at this signal or better
 static constexpr uint32_t ETH_WAIT_MS         = 6000;    // at start-up: time for Ethernet DHCP before Wi-Fi
 static constexpr uint32_t NO_NET_HOTSPOT_MS   = 10000;   // no Ethernet, no saved Wi-Fi: hotspot after this
 static const IPAddress    HOTSPOT_IP(192, 168, 4, 1);
 
 static Preferences prefs;
 static Mode        s_mode = Mode::Connecting;
-static String      s_ssid, s_pass, s_host;
+static String      s_ssid, s_pass, s_host;      // main network, device name
+static String      s_ssid2, s_pass2;            // backup network ("" = none)
+static uint8_t     s_active = 0;                // network being used or joined: 0 main, 1 backup
+static bool        s_triedOther = false;        // this join attempt already moved to the other network
+static uint32_t    s_nextMainCheck = 0;         // on the backup: next look for the main network
 static uint32_t    s_stateSince = 0;     // when the current mode started
 static uint32_t    s_lostSince  = 0;     // when a connected link dropped (0 = not lost)
 static uint32_t    s_lastRetry  = 0;
@@ -65,7 +75,12 @@ static bool        s_wifiStarted = false;// the station (or hotspot) has been st
 
 // pending requests from the web task
 static volatile bool s_pendingConnect = false, s_pendingForget = false, s_pendingHost = false;
-static String        s_newSsid, s_newPass, s_newHost;
+static volatile bool s_pendingBackup = false, s_pendingForgetBackup = false;
+static String        s_newSsid, s_newPass, s_newHost, s_newSsid2, s_newPass2;
+
+static bool hasBackup() { return s_ssid.length() && s_ssid2.length(); }
+static const String &curSsid() { return s_active && s_ssid2.length() ? s_ssid2 : s_ssid; }
+static const String &curPass() { return s_active && s_ssid2.length() ? s_pass2 : s_pass; }
 
 static void logf(const char *fmt, ...) {
   char buf[160];
@@ -139,14 +154,23 @@ static void startStation() {
   // (the default joins the first one found, which may be a distant one).
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  WiFi.begin(s_ssid.c_str(), s_pass.c_str());
-  logf("joining \"%s\"", s_ssid.c_str());
+  WiFi.begin(curSsid().c_str(), curPass().c_str());
+  logf("joining \"%s\"%s", curSsid().c_str(), s_active ? " (backup network)" : "");
+}
+
+// Join the main network (or the backup) afresh; a failure there tries the other one.
+static void joinFresh(uint8_t which) {
+  s_active = which && hasBackup() ? 1 : 0;
+  s_triedOther = false;
+  startStation();
 }
 
 void begin() {
   prefs.begin("net", false);
   s_ssid = prefs.getString("ssid", "");
   s_pass = prefs.getString("pass", "");
+  s_ssid2 = prefs.getString("ssid2", "");
+  s_pass2 = prefs.getString("pass2", "");
   s_host = prefs.getString("host", DEFAULT_HOSTNAME);
 
   WiFi.persistent(false);          // we keep credentials in our own prefs
@@ -162,7 +186,7 @@ void begin() {
   s_stateSince = millis();
   if (!eth::started()) {                 // no Ethernet chip: straight to Wi-Fi
     if (s_ssid.isEmpty()) { logf("no saved Wi-Fi network"); startHotspot(); }
-    else startStation();
+    else joinFresh(0);
   } else {
     logf("waiting up to %lus for Ethernet before Wi-Fi", ETH_WAIT_MS / 1000);
   }
@@ -190,7 +214,7 @@ static void enterEthernet(uint32_t now) {
 // Ethernet gone: fall back to Wi-Fi (or the hotspot).
 static void leaveEthernet(uint32_t now) {
   s_mode = Mode::Connecting; s_stateSince = now;
-  if (s_ssid.length()) { logf("Ethernet down: trying Wi-Fi"); startStation(); }
+  if (s_ssid.length()) { logf("Ethernet down: trying Wi-Fi"); joinFresh(0); }
   else logf("Ethernet down and no saved Wi-Fi: setup hotspot in %lus", NO_NET_HOTSPOT_MS / 1000);
 }
 
@@ -205,11 +229,42 @@ static void applyPending() {
   }
   if (s_pendingForget) {
     s_pendingForget = false;
-    prefs.remove("ssid"); prefs.remove("pass");
-    s_ssid = ""; s_pass = "";
     WiFi.disconnect(false, true);
-    logf("saved network forgotten");
-    if (s_mode != Mode::Ethernet) startHotspot();
+    if (s_ssid2.length()) {              // the backup becomes the main network
+      logf("main network \"%s\" forgotten; backup \"%s\" is now the main network", s_ssid.c_str(), s_ssid2.c_str());
+      s_ssid = s_ssid2; s_pass = s_pass2; s_ssid2 = ""; s_pass2 = "";
+      prefs.putString("ssid", s_ssid); prefs.putString("pass", s_pass);
+      prefs.remove("ssid2"); prefs.remove("pass2");
+      if (s_mode != Mode::Ethernet) { joinFresh(0); if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); } }
+    } else {
+      prefs.remove("ssid"); prefs.remove("pass");
+      s_ssid = ""; s_pass = "";
+      logf("saved network forgotten");
+      if (s_mode != Mode::Ethernet) startHotspot();
+    }
+  }
+  if (s_pendingForgetBackup) {
+    s_pendingForgetBackup = false;
+    prefs.remove("ssid2"); prefs.remove("pass2");
+    s_ssid2 = ""; s_pass2 = "";
+    logf("backup network forgotten");
+    if (s_active && s_mode != Mode::Ethernet) {   // was using it: back to the main network
+      joinFresh(0);
+      if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); }
+    }
+    s_active = 0;
+  }
+  if (s_pendingBackup) {
+    s_pendingBackup = false;
+    if (s_newPass2.isEmpty() && s_newSsid2 == s_ssid2) s_newPass2 = s_pass2;   // keep saved password
+    s_ssid2 = s_newSsid2; s_pass2 = s_newPass2;
+    prefs.putString("ssid2", s_ssid2);
+    prefs.putString("pass2", s_pass2);
+    logf("backup network \"%s\" saved", s_ssid2.c_str());
+    if (s_active && s_mode != Mode::Ethernet) {   // using the backup: rejoin with the new details
+      joinFresh(1);
+      if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); }
+    }
   }
   if (s_pendingConnect) {
     s_pendingConnect = false;
@@ -222,7 +277,7 @@ static void applyPending() {
       return;
     }
     if (s_hotspotUp) WiFi.mode(WIFI_AP_STA);
-    startStation();
+    joinFresh(0);
     s_lastRetry = millis();
     if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); }
   }
@@ -240,8 +295,20 @@ static void roamCheck(uint32_t now) {
     const String curB = WiFi.BSSIDstr();
     int best = -1;
     for (int i = 0; i < n; i++) {
-      if (WiFi.SSID(i) != s_ssid || WiFi.BSSIDstr(i) == curB) continue;
+      if (WiFi.SSID(i) != curSsid() || WiFi.BSSIDstr(i) == curB) continue;
       if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+    }
+    if (s_active) {                          // on the backup: is the main network back?
+      int mainBest = -1;
+      for (int i = 0; i < n; i++)
+        if (WiFi.SSID(i) == s_ssid && (mainBest < 0 || WiFi.RSSI(i) > WiFi.RSSI(mainBest))) mainBest = i;
+      if (mainBest >= 0 && WiFi.RSSI(mainBest) >= MAIN_BACK_DBM) {
+        logf("main network \"%s\" is back (%d dBm): leaving the backup", s_ssid.c_str(), WiFi.RSSI(mainBest));
+        WiFi.scanDelete();
+        joinFresh(0);
+        s_mode = Mode::Connecting; s_stateSince = now;
+        return;
+      }
     }
     if (best >= 0 && WiFi.RSSI(best) >= cur + ROAM_GAIN_DB) {
       uint8_t bssid[6]; memcpy(bssid, WiFi.BSSID(best), 6);
@@ -249,16 +316,21 @@ static void roamCheck(uint32_t now) {
       logf("roaming: %s (%d dBm) -> %s ch %d (%d dBm)", curB.c_str(), cur,
            WiFi.BSSIDstr(best).c_str(), ch, WiFi.RSSI(best));
       WiFi.scanDelete();
-      WiFi.begin(s_ssid.c_str(), s_pass.c_str(), ch, bssid);
+      WiFi.begin(curSsid().c_str(), curPass().c_str(), ch, bssid);
     } else {
       WiFi.scanDelete();
     }
     s_nextRoam = now + ROAM_EVERY_MS;
     return;
   }
-  if ((int32_t)(now - s_nextRoam) < 0) return;
-  s_nextRoam = now + ROAM_EVERY_MS;
-  if (WiFi.RSSI() >= ROAM_BELOW_DBM) return;  // signal is fine
+  const bool mainCheck = s_active && (int32_t)(now - s_nextMainCheck) >= 0;
+  if (!mainCheck) {
+    if ((int32_t)(now - s_nextRoam) < 0) return;
+    s_nextRoam = now + ROAM_EVERY_MS;
+    if (WiFi.RSSI() >= ROAM_BELOW_DBM) return;  // signal is fine
+  } else {
+    s_nextMainCheck = now + MAIN_CHECK_MS;
+  }
   if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;   // a web-page scan is running
   s_roamScan = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
 }
@@ -283,7 +355,7 @@ void loop() {
       if (!s_wifiStarted) {              // start-up: Ethernet had its chance
         if (now - s_stateSince < ETH_WAIT_MS) break;
         logf("no Ethernet address after %lus", ETH_WAIT_MS / 1000);
-        if (s_ssid.length()) startStation();
+        if (s_ssid.length()) joinFresh(0);
         else { logf("no saved Wi-Fi network"); startHotspot(); }
         break;
       }
@@ -293,14 +365,22 @@ void loop() {
       }
       if (linked) {
         s_mode = Mode::Connected; s_stateSince = now; s_lostSince = 0;
-        logf("connected to \"%s\" via %s ch %d, IP %s, signal %d dBm",
-             s_ssid.c_str(), WiFi.BSSIDstr().c_str(), WiFi.channel(),
+        logf("connected to \"%s\"%s via %s ch %d, IP %s, signal %d dBm",
+             curSsid().c_str(), s_active ? " (backup)" : "", WiFi.BSSIDstr().c_str(), WiFi.channel(),
              WiFi.localIP().toString().c_str(), WiFi.RSSI());
         s_nextRoam = now + ROAM_FIRST_MS;
+        s_nextMainCheck = now + MAIN_CHECK_MS;
         startMdns();
       } else if (now - s_stateSince > CONNECT_TIMEOUT_MS) {
-        logf("could not join \"%s\" within %lus", s_ssid.c_str(), CONNECT_TIMEOUT_MS / 1000);
-        startHotspot();
+        logf("could not join \"%s\" within %lus", curSsid().c_str(), CONNECT_TIMEOUT_MS / 1000);
+        if (hasBackup() && !s_triedOther) {      // try the other network before the hotspot
+          s_triedOther = true;
+          s_active ^= 1;
+          s_stateSince = now;
+          startStation();
+        } else {
+          startHotspot();
+        }
       }
       break;
 
@@ -317,10 +397,21 @@ void loop() {
           // Auto-reconnect retries the same AP; a fresh join picks the strongest
           // one still on the air (and drops any AP chosen by roaming).
           s_rejoined = true;
-          logf("still lost; rejoining \"%s\" via the strongest access point", s_ssid.c_str());
+          logf("still lost; rejoining \"%s\" via the strongest access point", curSsid().c_str());
           startStation();
         }
-        else if (now - s_lostSince > LOST_TIMEOUT_MS) { s_lostSince = 0; startHotspot(); }
+        else if (now - s_lostSince > LOST_TIMEOUT_MS) {
+          s_lostSince = 0;
+          if (hasBackup()) {                     // try the other network before the hotspot
+            logf("\"%s\" lost; trying \"%s\"", curSsid().c_str(), (s_active ? s_ssid : s_ssid2).c_str());
+            s_active ^= 1;
+            s_triedOther = true;
+            s_mode = Mode::Connecting; s_stateSince = now;
+            startStation();
+          } else {
+            startHotspot();
+          }
+        }
       }
       break;
 
@@ -330,21 +421,24 @@ void loop() {
         if (!empty && !s_closeAt) {
           s_closeAt = now + HOTSPOT_CLOSE_MS;
           logf("joined \"%s\" (IP %s); hotspot closes in %lus",
-               s_ssid.c_str(), WiFi.localIP().toString().c_str(), HOTSPOT_CLOSE_MS / 1000);
+               curSsid().c_str(), WiFi.localIP().toString().c_str(), HOTSPOT_CLOSE_MS / 1000);
         }
         if (empty || (s_closeAt && (int32_t)(now - s_closeAt) >= 0)) {
           stopHotspot();
           s_mode = Mode::Connected; s_stateSince = now;
-          logf("connected to \"%s\", IP %s", s_ssid.c_str(), WiFi.localIP().toString().c_str());
+          logf("connected to \"%s\", IP %s", curSsid().c_str(), WiFi.localIP().toString().c_str());
+          s_nextRoam = now + ROAM_FIRST_MS;
+          s_nextMainCheck = now + MAIN_CHECK_MS;
           startMdns();
         }
       } else if (s_closeAt) {
         s_closeAt = 0;   // lost the network again before closing; keep the hotspot
-        logf("lost \"%s\" before hotspot closed; keeping hotspot", s_ssid.c_str());
+        logf("lost \"%s\" before hotspot closed; keeping hotspot", curSsid().c_str());
       } else if (s_ssid.length() && WiFi.softAPgetStationNum() == 0 &&
                  now - s_lastRetry > HOTSPOT_RETRY_MS) {
         s_lastRetry = now;
-        logf("retrying \"%s\" (hotspot empty)", s_ssid.c_str());
+        if (hasBackup()) s_active ^= 1;          // take turns with the backup network
+        logf("retrying \"%s\" (hotspot empty)", curSsid().c_str());
         startStation();
       }
       break;
@@ -362,6 +456,10 @@ const char *modeName() {
 }
 String hostname()  { return s_host; }
 String savedSsid() { return s_ssid; }
+String backupSsid() { return s_ssid2; }
+String backupPass() { return s_pass2; }
+String activeSsid() { return WiFi.status() == WL_CONNECTED ? curSsid() : String(); }
+bool onBackup() { return s_active && WiFi.status() == WL_CONNECTED; }
 String hotspotSsid() {
   // Factory MAC from the chip's eFuse: always valid, regardless of radio mode.
   uint8_t mac[6] = {0};
@@ -385,6 +483,10 @@ void requestConnect(const String &ssid, const String &pass) {
   s_newSsid = ssid; s_newPass = pass; s_pendingConnect = true;
 }
 void requestForget() { s_pendingForget = true; }
+void requestBackup(const String &ssid, const String &pass) {
+  s_newSsid2 = ssid; s_newPass2 = pass; s_pendingBackup = true;
+}
+void requestForgetBackup() { s_pendingForgetBackup = true; }
 String savedPass() { return s_pass; }
 
 bool setHostname(const String &name) {

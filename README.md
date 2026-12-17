@@ -4,7 +4,8 @@ The shared web interface and networking for ESP32 projects. Every project that u
 it gets the same look, the same sign-in, and the same fixes:
 
 - **Network**: Wi-Fi that always joins the strongest access point of a network (and
-  moves to a stronger one), a setup hotspot named after the MAC with a captive
+  moves to a stronger one), an optional backup network (used when the main one
+  can't be joined, left again once the main one is back), a setup hotspot named after the MAC with a captive
   "sign in to network" page, `<name>.local` names, optional wired Ethernet first.
 - **Sign-in**: first-run admin password, sign-in page, Show on every password field,
   sessions kept across restarts (30 days unused), lock-out after wrong passwords,

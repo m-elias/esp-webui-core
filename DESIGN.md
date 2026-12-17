@@ -46,6 +46,9 @@ shared code, not in one project.
   from the chip (not from Wi-Fi, which reads zeros before the radio starts).
 - Wi-Fi joins the strongest access point of the saved network and moves to a
   stronger one when it can.
+- A backup network is tried when the main one can't be joined within 30 s or is
+  lost for 30 s, before the setup hotspot. While on the backup, the device checks for
+  the main network every 2 minutes and goes back when it's in range.
 - Signing out all devices also closes their open pages and connections
   (`appSignedOut`), so everything has to sign in again.
 
