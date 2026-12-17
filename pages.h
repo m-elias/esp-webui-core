@@ -292,6 +292,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
   <div class="card">
     <div class="tiles">
       <div class="status-item"><span>Running</span><span id="ver">…</span></div>
+      <div class="status-item"><span>Running for</span><span id="uptime">…</span></div>
       <div class="status-item"><span>Built</span><span id="built">…</span></div>
       <div class="status-item"><span>Board</span><span id="chip">…</span></div>
       <div class="status-item"><span>State</span><span id="state">…</span></div>
@@ -344,6 +345,12 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
 const $=id=>document.getElementById(id);
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 let info=null, busy=false;
+// Seconds as "3 d 4 h", "2 h 15 min", "12 min", "45 s".
+function upFor(s){
+  if(s==null) return '—';
+  const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60);
+  return d?d+' d '+h+' h':h?h+' h '+m+' min':m?m+' min':s+' s';
+}
 async function load(){
   try{
     const f=await (await fetch('/api/fw',{cache:'no-store'})).json();
@@ -354,6 +361,7 @@ async function load(){
 function render(f){
     info=f;
     $('ver').textContent=f.version; $('built').textContent=f.built; $('chip').textContent=f.chip;
+    $('uptime').textContent=upFor(f.uptime);
     $('state').innerHTML=f.pendingVerify?'<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>';
     const o=f.other;
     if(o&&o.hasImage){
