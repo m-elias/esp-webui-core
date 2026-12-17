@@ -30,7 +30,7 @@ shared code, not in one project.
 - **Save per part.** Each part that can be changed on its own (a card, or an item in
   a list) has its own Save button beside it (in a list: Save and Remove together).
   The Save button is only enabled when there's something to save, and a "Not saved"
-  badge (or "New, not saved") shows on the part until it is. Saving one part never
+  badge (or "New, not saved") shows just below that Save button until it is. Saving one part never
   saves or throws away unsaved changes in another.
 - **Pick-and-go settings save themselves.** A single choice such as a drop-down
   (time zone) saves when it's picked, with a "Saved when you pick it." hint.
