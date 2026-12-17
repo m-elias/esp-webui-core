@@ -111,7 +111,7 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
 
   <div class="card-cols">
   <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Join a network</h2>
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Main network</h2>
     <button class="touch-button secondary" id="scanBtn" onclick="scan()">Scan for networks</button>
     <ul class="net-list" id="nets"></ul>
     <div class="form-group">
@@ -130,7 +130,6 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
     <button class="touch-button" onclick="join()">Save &amp; connect</button>
   </div>
 
-  <div class="col">
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup network</h2>
     <p class="hint">Used when the main network can't be joined. The device goes back to the main one once it's in range again. Pick it from the scan list after tapping the name field.</p>
@@ -148,7 +147,9 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
       <button class="touch-button danger" onclick="forgetBackup()">Forget backup</button>
     </div>
   </div>
+  </div>
 
+  <div class="card-cols">
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Device name</h2>
     <div class="form-group">
@@ -160,10 +161,9 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
   </div>
 
   <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Saved network</h2>
-    <button class="touch-button danger" onclick="forget()">Forget saved network</button>
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Forget the main network</h2>
     <p class="hint">)rawliteral" WEBUI_FORGET_HINT R"rawliteral( With a backup network saved, the backup becomes the main network instead.</p>
-  </div>
+    <button class="touch-button danger" onclick="forget()">Forget main network</button>
   </div>
   </div>
 </div>
@@ -278,9 +278,10 @@ async function saveHost(){
   }
 }
 async function forget(){
-  if(!confirm('Forget the saved network and start the setup hotspot?'))return;
+  const b=last&&last.backup;
+  if(!confirm(b?'Forget the main network? The backup ('+b+') becomes the main network.':'Forget the main network and start the setup hotspot?'))return;
   const r=await post('/api/forget',{});
-  msg(r.ok?'Forgotten. Connect to the )rawliteral" APP_HOTSPOT_PREFIX R"rawliteral(… hotspot to set it up again.':r.text,r.ok);
+  msg(!r.ok?r.text:b?'Forgotten. '+b+' is now the main network.':'Forgotten. Connect to the )rawliteral" APP_HOTSPOT_PREFIX R"rawliteral(… hotspot to set it up again.',r.ok);
 }
 load(); setInterval(load,2000);
 </script></body></html>)rawliteral";
