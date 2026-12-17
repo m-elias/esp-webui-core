@@ -99,7 +99,8 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Wi-Fi</h2>
     <div class="tiles">
       <div class="status-item"><span>In use</span><span id="mode">…</span></div>
-      <div class="status-item"><span>Saved network</span><span id="saved">…</span></div>
+      <div class="status-item"><span>Main network</span><span id="saved">…</span></div>
+      <div class="status-item"><span>Backup network</span><span id="saved2">…</span></div>
       <div class="status-item"><span>Signal</span><span id="rssi">…</span></div>
       <div class="status-item"><span>Access point</span><span id="ap">…</span></div>
       <div class="status-item"><span>Address</span><span id="addr">…</span></div>
@@ -131,6 +132,24 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
 
   <div class="col">
   <div class="card">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup network</h2>
+    <p class="hint">Used when the main network can't be joined. The device goes back to the main one once it's in range again. Pick it from the scan list after tapping the name field.</p>
+    <div class="form-group">
+      <label for="ssid2">Network name (SSID)</label>
+      <input type="text" id="ssid2" autocapitalize="none" autocorrect="off" maxlength="32">
+    </div>
+    <div class="form-group">
+      <label for="pass2">Password</label>
+      <input type="password" id="pass2" maxlength="63">
+      <p class="hint">Leave blank to keep the saved password for the same network.</p>
+    </div>
+    <div class="btn-row">
+      <button class="touch-button" onclick="saveBackup()">Save backup</button>
+      <button class="touch-button danger" onclick="forgetBackup()">Forget backup</button>
+    </div>
+  </div>
+
+  <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Device name</h2>
     <div class="form-group">
       <label for="host">Name on the network</label>
@@ -143,7 +162,7 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Saved network</h2>
     <button class="touch-button danger" onclick="forget()">Forget saved network</button>
-    <p class="hint">)rawliteral" WEBUI_FORGET_HINT R"rawliteral(</p>
+    <p class="hint">)rawliteral" WEBUI_FORGET_HINT R"rawliteral( With a backup network saved, the backup becomes the main network instead.</p>
   </div>
   </div>
   </div>
@@ -159,7 +178,7 @@ function addrLinks(s){
 }
 function badgeFor(s){
   if(s.mode=='ethernet') return '<span class="badge ok">Ethernet</span>';
-  if(s.mode=='connected') return '<span class="badge ok">Connected</span>';
+  if(s.mode=='connected') return s.onBackup?'<span class="badge warn">On backup</span>':'<span class="badge ok">Connected</span>';
   if(s.mode=='hotspot' && s.linked) return '<span class="badge ok">Joined '+esc(s.ssid)+'</span>';
   if(s.mode=='hotspot') return '<span class="badge ap">Setup hotspot</span>';
   return '<span class="badge warn">Connecting…</span>';
@@ -185,6 +204,7 @@ async function load(){
     }
     $('mode').innerHTML=badgeFor(s);
     $('saved').textContent=s.ssid||'none';
+    $('saved2').textContent=s.backup||'none';
     $('rssi').innerHTML=s.linked?sigHtml(s.rssi):'—';
     $('ap').textContent=s.bssid?s.bssid+' · channel '+s.channel:'—';
     $('addr').innerHTML=addrLinks(s);
@@ -195,7 +215,7 @@ async function load(){
         'Then open <a href="http://'+s.host+'.local/">'+s.host+'.local</a> '+
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
-    if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; }   // once: never over what's being typed
+    if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; if(s.backup)$('ssid2').value=s.backup; }   // once: never over what's being typed
   }catch(e){}
 }
 async function scan(){
@@ -210,7 +230,8 @@ async function scan(){
         `<li data-ssid="${esc(n.ssid)}"><span>${esc(n.ssid)}${n.open?'':' 🔒'}${n.aps>1?` <small>(${n.aps} access points, best on ch ${n.ch})</small>`:` <small>(ch ${n.ch})</small>`}</span><span class="rssi">${sigHtml(n.rssi)}</span></li>`).join('')
         ||'<li>No networks found</li>';
       document.querySelectorAll('#nets li[data-ssid]').forEach(li=>li.onclick=()=>{
-        $('ssid').value=li.dataset.ssid;$('pass').value='';$('pass').focus();});
+        const f=pickInto, p=f=='ssid2'?'pass2':'pass';
+        $(f).value=li.dataset.ssid;$(p).value='';$(p).focus();});
       break;
     }
     await new Promise(r=>setTimeout(r,700));
@@ -224,6 +245,23 @@ async function join(){
   if(r.ok&&last&&last.mode=='ethernet'){msg('Saved. The device uses "'+ssid+'" whenever Ethernet is down.',true);}
   else if(r.ok){joining=ssid;msg('Saved. Joining "'+ssid+'"… the address will appear here once it connects.',true);}
   else msg(r.text,false);
+}
+// The scan list fills the main network's fields, or the backup's after its name field was tapped.
+let pickInto='ssid';
+$('ssid').addEventListener('focus',()=>pickInto='ssid');
+$('ssid2').addEventListener('focus',()=>pickInto='ssid2');
+async function saveBackup(){
+  const ssid=$('ssid2').value.trim();
+  if(!ssid){msg('Enter or pick the backup network\'s name first.',false);return;}
+  const r=await post('/api/wifi',{ssid,pass:$('pass2').value,backup:'1'});
+  msg(r.ok?'Backup network "'+ssid+'" saved.':r.text,r.ok);
+  if(r.ok) $('pass2').value='';
+}
+async function forgetBackup(){
+  if(!confirm('Forget the backup network?'))return;
+  const r=await post('/api/forget',{backup:'1'});
+  msg(r.ok?'Backup network forgotten.':r.text,r.ok);
+  if(r.ok) $('ssid2').value='';
 }
 async function saveHost(){
   const name=$('host').value.trim().toLowerCase();
@@ -639,7 +677,7 @@ const char WEBUI_NAV_JS[] PROGMEM = R"rawliteral(
       const q=s.rssi>=-67?'ok':s.rssi>=-75?'mid':'bad';
       l.innerHTML=s.mode=='ethernet'?`<span class="dot ok"></span><b>Ethernet</b> ${s.eth.speed} Mbps · ${esc(s.ip)}`:
         s.mode=='hotspot'&&!s.linked?`<b>Hotspot</b> ${esc(s.hotspot)} · ${esc(s.ip)}`:
-        s.linked?`<span class="dot ${q}"></span><b>${esc(s.ssid)}</b> · ${s.rssi} dBm · ${esc(s.ip)}`:
+        s.linked?`<span class="dot ${q}"></span><b>${esc(s.active||s.ssid)}</b>${s.onBackup?' (backup)':''} · ${s.rssi} dBm · ${esc(s.ip)}`:
         '<span class="dot bad"></span>Connecting…';
       if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(s.fw)}</span>`;
     }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
@@ -691,7 +729,7 @@ async function restoreBackup(f,ui){
     pw=ui.setupPw();
     if(pw===null){ msg('This backup has no admin password in it. Fill in a new admin password above, then press Restore again.',false); return false; }
   }
-  const what='the settings'+(b.secrets?', plus Wi-Fi ('+(b.secrets.ssid||'none')+'), the device name ('+b.host+') and the passwords':'');
+  const what='the settings'+(b.secrets?', plus Wi-Fi ('+(b.secrets.ssid||'none')+(b.secrets.ssid2?', backup '+b.secrets.ssid2:'')+'), the device name ('+b.host+') and the passwords':'');
   if(!confirm('Restore '+what+' from '+f.name+'?'+(ui.firstRun?'':' This replaces what is on the device now.'))) return false;
   try{
     if(ui.firstRun){
@@ -704,7 +742,7 @@ async function restoreBackup(f,ui){
     let r=await post('/api/settings/ui',{accent:b.accent||''}); if(!r.ok) throw r.text;
     await (async(b,post,note)=>{ )rawliteral" WEBUI_RESTORE_APP_JS R"rawliteral( })(b,post,note);
     if(b.secrets){
-      const r=await post('/api/restore/secrets',{admin:b.secrets.admin,host:b.host,ssid:b.secrets.ssid,pass:b.secrets.pass});
+      const r=await post('/api/restore/secrets',{admin:b.secrets.admin,host:b.host,ssid:b.secrets.ssid,pass:b.secrets.pass,ssid2:b.secrets.ssid2||'',pass2:b.secrets.pass2||''});
       if(!r.ok) throw r.text;
     }
     note('');

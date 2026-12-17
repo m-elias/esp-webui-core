@@ -24,6 +24,10 @@ const char *modeName();
 String hostname();
 String savedSsid();
 String savedPass();       // for backups only
+String backupSsid();      // backup network ("" = none)
+String backupPass();      // for backups only
+String activeSsid();      // the network joined right now ("" = none)
+bool onBackup();          // joined to the backup network
 String hotspotSsid();
 IPAddress ip();          // Ethernet IP, else Wi-Fi station IP, else hotspot IP
 bool wifiLinked();       // Wi-Fi station joined (not used while Ethernet is up)
@@ -33,7 +37,9 @@ int hotspotClosesIn();   // seconds until the hotspot closes after joining, -1 i
 // Requests from the web UI. They are applied in loop(), not in the web
 // server's task, so the HTTP reply can go out before Wi-Fi changes.
 void requestConnect(const String &ssid, const String &pass);  // empty pass + same SSID keeps the saved pass
-void requestForget();
+void requestForget();                                         // the backup, if any, becomes the main network
+void requestBackup(const String &ssid, const String &pass);    // empty pass + same SSID keeps the saved pass
+void requestForgetBackup();
 bool setHostname(const String &name);  // validates; returns false if invalid
 
 // Scan helper for the UI: returns JSON {"scanning":true} or {"networks":[...]}

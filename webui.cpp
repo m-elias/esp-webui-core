@@ -126,6 +126,8 @@ static String statusJson() {
   j += "\"board\":\"" + net::jsonEscape(BOARD_NAME) + "\",";
   j += "\"mode\":\"" + String(net::modeName()) + "\",";
   j += "\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",";
+  j += "\"backup\":\"" + net::jsonEscape(net::backupSsid()) + "\",";
+  j += "\"active\":\"" + net::jsonEscape(net::activeSsid()) + "\",\"onBackup\":" + String(net::onBackup() ? "true" : "false") + ",";
   j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
   j += "\"host\":\"" + net::hostname() + "\",";
   j += "\"ip\":\"" + net::ip().toString() + "\",";
@@ -305,7 +307,8 @@ static String backupJson(bool secrets) {
   appBackup(j, secrets);
   if (secrets) {
     j += ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
-         net::jsonEscape(net::savedPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
+         net::jsonEscape(net::savedPass()) + "\",\"ssid2\":\"" + net::jsonEscape(net::backupSsid()) + "\",\"pass2\":\"" +
+         net::jsonEscape(net::backupPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
   }
   return j + "}";
 }
@@ -357,6 +360,7 @@ static void addFirmwareRoutes() {
       r->send(400, "text/plain", "The backup's device name isn't valid."); return;
     }
     // Wi-Fi last: joining may move the device to another network.
+    if (formArg(r, "ssid2").length()) net::requestBackup(formArg(r, "ssid2"), formArg(r, "pass2"));
     if (formArg(r, "ssid").length()) net::requestConnect(formArg(r, "ssid"), formArg(r, "pass"));
     r->send(200, "text/plain", "ok");
   });
@@ -373,7 +377,13 @@ static void addNetworkRoutes() {
     if (pass.length() && (pass.length() < 8 || pass.length() > 63)) {
       r->send(400, "text/plain", "Wi-Fi passwords are 8-63 characters (or blank for an open network)."); return;
     }
-    net::requestConnect(ssid, pass);
+    if (formArg(r, "backup") == "1") {
+      if (net::savedSsid().isEmpty()) { r->send(400, "text/plain", "Save the main network first."); return; }
+      if (ssid == net::savedSsid()) { r->send(400, "text/plain", "That's the main network. Pick a different one for the backup."); return; }
+      net::requestBackup(ssid, pass);
+    } else {
+      net::requestConnect(ssid, pass);
+    }
     r->send(200, "text/plain", "ok");
   });
   s_server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) {
@@ -381,7 +391,7 @@ static void addNetworkRoutes() {
     else r->send(400, "text/plain", "Use 1-32 letters, numbers or dashes (not at the start or end).");
   });
   s_server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *r) {
-    net::requestForget();
+    if (formArg(r, "backup") == "1") net::requestForgetBackup(); else net::requestForget();
     r->send(200, "text/plain", "ok");
   });
 }
