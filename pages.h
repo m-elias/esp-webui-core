@@ -98,7 +98,11 @@
 // The forgotten-password note.
 #define WEBUI_RECOVERY_INFO "<div class='info'><p id='wuiRecov'>" WEBUI_RECOVERY_TEXT "</p></div>"
 
+// Running time: on the Ethernet card when there is one (it has room), else on the Wi-Fi card.
+#define WEBUI_UPTIME_TILE "      <div class=\"status-item\"><span>Running for</span><span id=\"upt\">…</span></div>\n"
+
 #if WEBUI_ETH
+#define WEBUI_WIFI_UPTIME_TILE ""
 #define WEBUI_HOTSPOT_AFTER_RESET "Without Ethernet the device restarts with its open setup hotspot."
 #define WEBUI_FORGET_HINT "Without Ethernet, the device will start its setup hotspot."
 #define WEBUI_ETH_CARD \
@@ -108,11 +112,13 @@
   "      <div class=\"status-item\"><span>Cable</span><span id=\"eLink\">…</span></div>\n" \
   "      <div class=\"status-item\"><span>Address</span><span id=\"eAddr\">…</span></div>\n" \
   "      <div class=\"status-item\"><span>MAC</span><span id=\"eMac\">…</span></div>\n" \
+  WEBUI_UPTIME_TILE \
   "    </div>\n" \
   "    <p class=\"hint\">Ethernet comes first. Wi-Fi is only used while the cable is unplugged or gets no address.</p>\n" \
   "  </div>\n" \
   ""
 #else
+#define WEBUI_WIFI_UPTIME_TILE WEBUI_UPTIME_TILE
 #define WEBUI_HOTSPOT_AFTER_RESET "The device restarts with its open setup hotspot."
 #define WEBUI_FORGET_HINT "The device will start its setup hotspot."
 #define WEBUI_ETH_CARD ""
@@ -136,7 +142,7 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
       <div class="status-item"><span>Signal</span><span id="rssi">…</span></div>
       <div class="status-item"><span>Access point</span><span id="ap">…</span></div>
       <div class="status-item"><span>Address</span><span id="addr">…</span></div>
-      <div class="status-item"><span>Running for</span><span id="upt">…</span></div>
+      )rawliteral" WEBUI_WIFI_UPTIME_TILE R"rawliteral(
     </div>
     <button class="touch-button secondary" id="pinBtn" onclick="navSetPin(!navPinned())">Pin to top of every page</button>
     <p class="hint">Keeps the connection, address, running time and firmware version under the tabs on every page. Only on this browser.</p>
