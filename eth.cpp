@@ -1,0 +1,86 @@
+// esp-webui-core — wired Ethernet (LAN8720)
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "eth.h"
+#include "webui_config.h"
+
+#if WEBUI_ETH
+#include <ETH.h>
+#include <Network.h>
+#include <esp_mac.h>
+
+namespace eth {
+
+static bool s_started = false;
+static volatile bool s_link = false, s_ip = false;
+
+static void logf(const char *fmt, ...) {
+  char buf[160];
+  va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+  Serial.printf("[%7.1fs] eth: %s\r\n", millis() / 1000.0, buf);
+}
+
+static void onEvent(arduino_event_id_t ev, arduino_event_info_t) {
+  switch (ev) {
+    case ARDUINO_EVENT_ETH_CONNECTED:
+      s_link = true;
+      logf("link up, %u Mbps %s duplex", ETH.linkSpeed(), ETH.fullDuplex() ? "full" : "half");
+      break;
+    case ARDUINO_EVENT_ETH_GOT_IP:
+      s_ip = true;
+      logf("got IP %s", ETH.localIP().toString().c_str());
+      break;
+    case ARDUINO_EVENT_ETH_LOST_IP:
+      s_ip = false;
+      logf("lost IP");
+      break;
+    case ARDUINO_EVENT_ETH_DISCONNECTED:
+      s_link = false; s_ip = false;
+      logf("link down (cable unplugged?)");
+      break;
+    case ARDUINO_EVENT_ETH_STOP:
+      s_link = false; s_ip = false;
+      break;
+    default: break;
+  }
+}
+
+void begin(const char *hostname) {
+  // Ethernet uses the Wi-Fi station's MAC address. The two are never up at
+  // the same time (net.cpp turns the station off while Ethernet has an
+  // address), and with one MAC the router hands out the same IP on either,
+  // so <name>.local and bookmarks keep working after a switch.
+  uint8_t mac[6];
+  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) esp_iface_mac_addr_set(mac, ESP_MAC_ETH);
+  Network.onEvent(onEvent);
+  ETH.setHostname(hostname);
+  s_started = ETH.begin(ETH_PHY_TYPE_, ETH_PHY_ADDR_, ETH_PHY_MDC_, ETH_PHY_MDIO_, ETH_PHY_POWER_, ETH_CLK_MODE_);
+  if (s_started) logf("started (" BOARD_NAME "), MAC %s", ETH.macAddress().c_str());
+  else logf("ERROR: the Ethernet chip did not answer (wrong board build?)");
+}
+
+bool started()     { return s_started; }
+bool linkUp()      { return s_link; }
+bool hasIp()       { return s_link && s_ip; }
+IPAddress ip()     { return hasIp() ? ETH.localIP() : IPAddress(); }
+int speedMbps()    { return s_link ? ETH.linkSpeed() : 0; }
+bool fullDuplex()  { return s_link && ETH.fullDuplex(); }
+String mac()       { return s_started ? ETH.macAddress() : String(); }
+void setHostname(const char *name) { if (s_started) ETH.setHostname(name); }
+
+}  // namespace eth
+
+#else   // no Ethernet on this board: always "none", so net.cpp goes straight to Wi-Fi
+
+namespace eth {
+void begin(const char *) {}
+bool started()     { return false; }
+bool linkUp()      { return false; }
+bool hasIp()       { return false; }
+IPAddress ip()     { return IPAddress(); }
+int speedMbps()    { return 0; }
+bool fullDuplex()  { return false; }
+String mac()       { return String(); }
+void setHostname(const char *) {}
+}  // namespace eth
+
+#endif

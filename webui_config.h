@@ -1,0 +1,100 @@
+// esp-webui-core — what the library needs from the project, with defaults.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The project keeps two headers beside its .ino (the library sits in the sketch's
+// src/webui folder and finds them there):
+//   app_config.h  APP_NAME, APP_BANNER, APP_HOSTNAME, APP_HOTSPOT_PREFIX,
+//                 APP_FW_MARKER, APP_COOKIE, WEBUI_TABS, and the optional WEBUI_* below
+//   board.h       BOARD_NAME, BUTTON_PIN (-1 = none), and ETH_PHY_* for wired Ethernet
+// See README.md for each setting.
+#pragma once
+#include <Arduino.h>
+#include "app_config.h"
+#include "board.h"
+
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
+
+#ifndef BUTTON_PIN
+#define BUTTON_PIN -1               // no recovery button
+#endif
+
+// Wired Ethernet when board.h gives the PHY (LAN8720 boards); otherwise Wi-Fi only.
+#if defined(ETH_PHY_TYPE_)
+#define WEBUI_ETH 1
+#else
+#define WEBUI_ETH 0
+#endif
+
+#ifndef WEBUI_ACCENT
+#define WEBUI_ACCENT "#4a8fcc"      // default accent colour (Settings > Appearance)
+#endif
+
+// The project's own Preferences namespaces, erased by a factory reset along with the
+// library's ("net", "auth", "ui"). E.g. #define WEBUI_APP_NAMESPACES "sys", "mixer"
+#ifndef WEBUI_APP_NAMESPACES
+#define WEBUI_APP_NAMESPACES
+#endif
+
+// Extra <head> markup on every page (home-screen icons, manifest, an app stylesheet).
+#ifndef WEBUI_HEAD_EXTRA
+#define WEBUI_HEAD_EXTRA ""
+#endif
+
+// Browser-tab names for pages that aren't tabs, as JS object entries:
+// e.g. #define WEBUI_EXTRA_TITLES "'/card':'Sign-in card'"
+#ifndef WEBUI_EXTRA_TITLES
+#define WEBUI_EXTRA_TITLES ""
+#endif
+
+// Backup & restore: what the backup holds, in one sentence (Update page).
+#ifndef WEBUI_BACKUP_WHAT
+#define WEBUI_BACKUP_WHAT "One file with this device's settings."
+#endif
+
+// The project's part of a restore, as JS: an async function body run with
+// (b, post, note) after the library has checked the file. Throw a message to stop.
+#ifndef WEBUI_RESTORE_APP_JS
+#define WEBUI_RESTORE_APP_JS ""
+#endif
+
+// The recovery button's name on the board (board.h), e.g. "BOOT".
+#ifndef WEBUI_BUTTON_NAME
+#define WEBUI_BUTTON_NAME "recovery"
+#endif
+
+// The forgotten-password note.
+#ifndef WEBUI_RECOVERY_TEXT
+#if BUTTON_PIN >= 0
+#define WEBUI_RECOVERY_TEXT "Forgot the admin password? Hold the board's <b>" WEBUI_BUTTON_NAME "</b> button for 10 seconds " \
+  "and let go: the password is cleared and everyone is signed out (network and settings stay). " \
+  "Holding it 30 seconds erases every setting."
+#else
+#define WEBUI_RECOVERY_TEXT "Forgot the admin password? Re-flash the device and restore a backup."
+#endif
+#endif
+
+// The tab bar: [path, label, short label (phones)] for each tab, as a JS array.
+#ifndef WEBUI_TABS
+#define WEBUI_TABS "[['/','Status','Status'],['/settings','Settings','Settings'],['/network','Network','Net'],['/update','Update','Update']]"
+#endif
+
+// Sign-in page with other accounts: the admin's entry in the name list, and the
+// hint for a forgotten account password.
+#ifndef WEBUI_ADMIN_LABEL
+#define WEBUI_ADMIN_LABEL "Admin"
+#endif
+#ifndef WEBUI_ACCOUNT_FORGOT
+#define WEBUI_ACCOUNT_FORGOT "Forgot your password? Ask the admin to reset it."
+#endif
+
+// Backup file format version: raise it when the project's part changes so older
+// firmware refuses a newer file.
+#ifndef WEBUI_BACKUP_FORMAT
+#define WEBUI_BACKUP_FORMAT "1"
+#endif
+
+#ifndef CAPTIVE_DIAG
+#define CAPTIVE_DIAG 0              // 1 = log every HTTP request while the hotspot is up
+#endif

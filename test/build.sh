@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Builds the example for each board, with the library copied in as src/webui (the way
+# a project holds it). Usage: test/build.sh [fqbn ...]
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+boards=("$@")
+[ ${#boards[@]} -gt 0 ] || boards=("esp32:esp32:esp32" "esp32:esp32:esp32s3")
+for ex in "$here"/examples/*/; do
+  name=$(basename "$ex")
+  work=$(mktemp -d)/$name
+  mkdir -p "$work/src/webui"
+  cp "$ex"* "$work/"
+  find "$here" -maxdepth 1 -type f \( -name '*.h' -o -name '*.cpp' \) -exec cp {} "$work/src/webui/" \;
+  for b in "${boards[@]}"; do
+    echo "== $name on $b"
+    log=$(mktemp)
+    if arduino-cli compile -b "$b" --build-property "build.partitions=min_spiffs" \
+         --build-property "upload.maximum_size=1966080" "$work" >"$log" 2>&1; then
+      grep -E "Sketch uses" "$log"
+    else
+      grep -E "error" "$log" | head -20; echo "FAILED: $name on $b"; exit 1
+    fi
+  done
+done
+echo "all builds passed"

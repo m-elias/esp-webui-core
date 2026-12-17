@@ -1,0 +1,446 @@
+// esp-webui-core — the web server, sign-in checks and the shared routes.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "webui.h"
+#include "webui_config.h"
+#include "net.h"
+#include "eth.h"
+#include "ota.h"
+#include "auth.h"
+#include "accounts.h"
+#include "styles.h"
+#include "pages.h"
+#include <Preferences.h>
+#include <WiFi.h>
+#include <memory>
+
+namespace webui {
+
+static AsyncWebServer s_server(80);
+static bool s_started = false;
+static String s_uploadError;
+static bool s_uploadDone = false;
+static volatile uint32_t s_factoryResetAt = 0;
+static uint32_t s_iconVer = 1;
+static Preferences s_ui;     // "ui": accent colour
+static String s_accent;      // "" = default
+
+AsyncWebServer &server() { return s_server; }
+bool started() { return s_started; }
+String accent() { return s_accent; }
+void setIconVersion(uint32_t v) { s_iconVer = v; }
+
+// ---- hooks: the project's versions replace these --------------------------------
+
+__attribute__((weak)) Need appNeed(const String &) { return Need::Admin; }
+__attribute__((weak)) void appStatus(String &) {}
+__attribute__((weak)) void appMe(String &, const auth::Who &) {}
+__attribute__((weak)) void appBackup(String &, bool) {}
+__attribute__((weak)) void appSignedOut(int) {}
+
+// ---- helpers ----------------------------------------------------------------------
+
+void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
+  if (!strcmp(type, "text/html") && strstr(data, "ICONVER0")) {
+    // Home-screen icon links carry the icon version in place of ICONVER0, so a browser
+    // that kept an old icon fetches the new one. Same length in and out, so the page
+    // still streams straight from flash.
+    struct Patch { const char *data; size_t len; size_t at[4]; int n; char ver[9]; };
+    auto p = std::make_shared<Patch>();
+    p->data = data; p->len = strlen(data); p->n = 0;
+    snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(s_iconVer % 100000000UL));
+    for (const char *f = strstr(data, "ICONVER0"); f && p->n < 4; f = strstr(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
+    AsyncWebServerResponse *r = req->beginResponse(type, p->len, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+      const size_t n = std::min(maxLen, p->len - index);
+      memcpy(buf, p->data + index, n);
+      for (int t = 0; t < p->n; t++)
+        for (int k = 0; k < 8; k++) {
+          const size_t pos = p->at[t] + k;
+          if (pos >= index && pos < index + n) buf[pos - index] = p->ver[k];
+        }
+      return n;
+    });
+    r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+    req->send(r);
+    return;
+  }
+  AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
+  r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+  req->send(r);
+}
+
+void sendPage(AsyncWebServerRequest *r, const char *html) { sendProgmem(r, "text/html", html, false); }
+
+String formArg(AsyncWebServerRequest *req, const char *name) {
+  return req->hasParam(name, true) ? req->getParam(name, true)->value() : String();
+}
+
+int intArg(AsyncWebServerRequest *r, const char *name, int def) {
+  String v = formArg(r, name);
+  return v.length() ? v.toInt() : def;
+}
+
+void redirect(AsyncWebServerRequest *r, const String &to) {
+  AsyncWebServerResponse *res = r->beginResponse(302, "text/plain", "");
+  res->addHeader("Location", to);
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+void sendJson(AsyncWebServerRequest *r, const String &j) {
+  AsyncWebServerResponse *res = r->beginResponse(200, "application/json", j);
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson) {
+  if (err.length()) r->send(400, "text/plain", err);
+  else if (okJson.length()) sendJson(r, okJson);
+  else r->send(200, "text/plain", "ok");
+}
+
+void factoryReset() {
+  static const char *const NAMESPACES[] = { "net", "auth", "ui", WEBUI_APP_NAMESPACES };
+  for (const char *ns : NAMESPACES) {
+    Preferences p;
+    if (p.begin(ns, false)) { p.clear(); p.end(); }
+  }
+  Serial.printf("[%7.1fs] webui: FACTORY RESET: all settings erased, restarting\r\n", millis() / 1000.0);
+  Serial.flush();
+  delay(200);
+  ESP.restart();
+}
+
+void loop() {
+  net::loop();
+  ota::loop(s_started);
+  auth::loop();
+  if (s_factoryResetAt && (int32_t)(millis() - s_factoryResetAt) >= 0) factoryReset();
+}
+
+// ---- status -------------------------------------------------------------------------
+
+static String statusJson() {
+  const bool wl = net::wifiLinked();
+  String j = "{";
+  j += "\"fw\":\"" FW_VERSION "\",";
+  j += "\"board\":\"" + net::jsonEscape(BOARD_NAME) + "\",";
+  j += "\"mode\":\"" + String(net::modeName()) + "\",";
+  j += "\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",";
+  j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
+  j += "\"host\":\"" + net::hostname() + "\",";
+  j += "\"ip\":\"" + net::ip().toString() + "\",";
+  j += "\"linked\":" + String(wl ? "true" : "false") + ",";
+  j += "\"rssi\":" + String(net::rssi()) + ",";
+  if (wl) j += "\"bssid\":\"" + WiFi.BSSIDstr() + "\",\"channel\":" + String(WiFi.channel()) + ",";
+  j += "\"eth\":{\"ok\":" + String(eth::started() ? "true" : "false") + ",\"link\":" + String(eth::linkUp() ? "true" : "false") +
+       ",\"ip\":\"" + (eth::hasIp() ? eth::ip().toString() : String()) + "\",\"speed\":" + String(eth::speedMbps()) +
+       ",\"full\":" + String(eth::fullDuplex() ? "true" : "false") + ",\"mac\":\"" + eth::mac() + "\"},";
+  j += "\"closesIn\":" + String(net::hotspotClosesIn()) + ",";
+  j += "\"uptime\":" + String(millis() / 1000) + ",";
+  j += "\"heap\":" + String(ESP.getFreeHeap());
+  appStatus(j);
+  return j + "}";
+}
+
+static String meJson(AsyncWebServerRequest *r) {
+  const auth::Who who = auth::whoIs(r);
+  String j = "{\"role\":\"" + String(auth::roleName(who.role)) + "\",";
+  j += "\"adminSet\":" + String(auth::adminSet() ? "true" : "false") + ",";
+  j += "\"button\":" + String(auth::hasButton() ? "true" : "false");
+  if (who.role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount());
+  appMe(j, who);
+  return j + "}";
+}
+
+// ---- captive portal ----------------------------------------------------------------
+
+// Captive-portal check URLs used by phones and laptops. In hotspot mode each gets an
+// immediate redirect to the setup page (a non-"success" answer is what makes the OS
+// show its "Sign in to network" prompt).
+static const char *const PROBE_PATHS[] = {
+  "/generate_204", "/gen_204",                          // Android / Chrome
+  "/hotspot-detect.html", "/library/test/success.html", // Apple
+  "/connecttest.txt", "/ncsi.txt", "/redirect",         // Windows
+  "/canonical.html", "/success.txt",                    // Firefox, Ubuntu
+};
+
+static void redirectToPortal(AsyncWebServerRequest *r) {
+  AsyncWebServerResponse *res = r->beginResponse(302, "text/html",
+      "<html><body><a href='http://192.168.4.1/'>" APP_NAME " setup</a></body></html>");
+  res->addHeader("Location", "http://" + net::ip().toString() + "/");
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+// ---- access control -------------------------------------------------------------------
+
+static bool isProbe(const String &url) {
+  for (const char *p : PROBE_PATHS) if (url == p) return true;
+  return false;
+}
+
+static Need needFor(const String &url) {
+  if (url == "/login" || url == "/setup" || url == "/touch.css" || url == "/theme.css" || url == "/webui.js" ||
+      url == "/nav.js" || url == "/restore.js" || isProbe(url)) return Need::Public;
+  if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
+      url == "/api/login" || url == "/api/login/names") return Need::Public;
+  if (url == "/network" || url == "/update" || url.startsWith("/api/fw") || url == "/api/status" ||
+      url == "/api/scan" || url == "/api/wifi" || url == "/api/hostname" || url == "/api/forget" ||
+      url == "/api/restart" || url == "/api/backup" || url.startsWith("/api/restore") ||
+      url == "/api/settings/ui" || url.startsWith("/api/users/")) return Need::Admin;
+  return appNeed(url);
+}
+
+// Checks every request; calls next() only if this browser may see it.
+static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
+  const String url = r->url();
+  const Need need = needFor(url);
+  if (need == Need::Public) { next(); return; }
+  const bool api = url.startsWith("/api/");
+  if (!auth::adminSet()) {                       // first run: set up the admin password
+    if (api) r->send(401, "text/plain", "Set up the admin password first.");
+    else redirect(r, "/setup");
+    return;
+  }
+  const auth::Role role = auth::roleOf(r);
+  if (role == auth::Role::Admin || (role == auth::Role::User && need == Need::User)) { next(); return; }
+  if (api) r->send(role == auth::Role::None ? 401 : 403, "text/plain",
+                   role == auth::Role::None ? "Please sign in." : "Admin sign-in needed.");
+  else if (role == auth::Role::User) redirect(r, "/");          // another account on an admin page
+  else redirect(r, "/login?next=" + url);
+}
+
+// ---- routes ----------------------------------------------------------------------------
+
+static void addAssetRoutes() {
+  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/css", TOUCH_CSS, true); });
+  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_JS, true); });
+  s_server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_NAV_JS, true); });
+  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_RESTORE_JS, true); });
+  // Accent colour: a tiny stylesheet after /touch.css, not cached, so a new colour
+  // shows on the next page load.
+  s_server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/css",
+        s_accent.length() ? ":root{--accent:" + s_accent + "}" : String(""));
+    res->addHeader("Cache-Control", "no-cache");
+    r->send(res);
+  });
+  s_server.on("/api/settings/ui", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, "{\"accent\":\"" + (s_accent.length() ? s_accent : String(WEBUI_ACCENT)) + "\",\"default\":\"" WEBUI_ACCENT "\"}");
+  });
+  s_server.on("/api/settings/ui", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String c = formArg(r, "accent"); c.toLowerCase();
+    bool ok = c.length() == 7 && c[0] == '#';
+    for (int i = 1; ok && i < 7; i++) ok = isxdigit((unsigned char)c[i]);
+    if (c == WEBUI_ACCENT || c.isEmpty()) { s_accent = ""; s_ui.remove("accent"); }
+    else if (!ok) { r->send(400, "text/plain", "Use a colour like #4395d1."); return; }
+    else { s_accent = c; s_ui.putString("accent", c); }
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+static void addAuthRoutes() {
+  s_server.on("/login", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (!auth::adminSet()) redirect(r, "/setup");
+    else if (auth::whoIs(r).role != auth::Role::None) redirect(r, "/");   // already signed in (e.g. a home-screen icon saved here)
+    else sendPage(r, WEBUI_LOGIN_PAGE);
+  });
+  s_server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (auth::adminSet()) redirect(r, "/login"); else sendPage(r, WEBUI_SETUP_PAGE);
+  });
+  s_server.on("/api/login/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, users::namesJson()); });
+  // Before /api/setup: a plain "/api/setup" handler also matches "/api/setup/...".
+  s_server.on("/api/setup/restore", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::setupFromBackup(formArg(r, "admin"), res);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); } else r->send(res);
+  });
+  s_server.on("/api/setup", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::setupAdmin(formArg(r, "pw"), res);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); } else r->send(res);
+  });
+  s_server.on("/api/login", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::Role role = auth::Role::None;
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::login(formArg(r, "name"), formArg(r, "pw"), res, role);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); return; }
+    res->addHeader("X-Role", auth::roleName(role));
+    r->send(res);
+  });
+  s_server.on("/api/logout", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    auth::logout(r, res);
+    r->send(res);
+  });
+  // After any project /api/me/... routes (start() runs after the project's): a plain
+  // "/api/me" handler also matches "/api/me/...".
+  s_server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, meJson(r)); });
+  s_server.on("/api/users/admin", HTTP_POST, [](AsyncWebServerRequest *r) {
+    sendResult(r, auth::changeAdminPassword(formArg(r, "current"), formArg(r, "next")));
+  });
+  s_server.on("/api/users/signoutall", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::signOutAll();
+    appSignedOut(-1);            // open pages and devices must sign in again too
+    r->send(200, "text/plain", "ok");
+  });
+  s_server.on("/api/users/factoryreset", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (formArg(r, "confirm") != "RESET") { r->send(400, "text/plain", "Type RESET to confirm."); return; }
+    r->send(200, "text/plain", "ok");
+    s_factoryResetAt = millis() + 1500;   // after the reply has gone out
+  });
+  s_server.on("/api/restart", HTTP_POST, [](AsyncWebServerRequest *r) {
+    r->send(200, "text/plain", "ok");
+    ota::scheduleRestart(800);
+  });
+}
+
+// The backup is one JSON file. Restore happens in the browser (/restore.js), which
+// sends the file's parts back through the normal settings APIs, plus
+// /api/restore/secrets for the network and password entries.
+static String backupJson(bool secrets) {
+  String j = "{\"app\":\"" APP_NAME "\",\"format\":" WEBUI_BACKUP_FORMAT;
+  j += ",\"fw\":\"" FW_VERSION "\",\"host\":\"" + net::jsonEscape(net::hostname()) + "\"";
+  j += ",\"accent\":\"" + s_accent + "\"";
+  appBackup(j, secrets);
+  if (secrets) {
+    j += ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
+         net::jsonEscape(net::savedPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
+  }
+  return j + "}";
+}
+
+static void addFirmwareRoutes() {
+  s_server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_FIRMWARE_PAGE); });
+  s_server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, ota::infoJson()); });
+  s_server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e = ota::rollBackNow();
+    if (e.isEmpty()) r->send(200, "text/plain", "ok");
+    else r->send(400, "text/plain", e);
+  });
+  // Firmware upload: the body arrives in chunks via the upload callback;
+  // the request callback runs once at the end and sends the verdict.
+  s_server.on("/api/fw/upload", HTTP_POST,
+    [](AsyncWebServerRequest *r) {
+      if (s_uploadError.length()) r->send(400, "text/plain", s_uploadError);
+      else if (!s_uploadDone) r->send(400, "text/plain", "No firmware file received.");
+      else { r->send(200, "text/plain", "ok"); ota::scheduleRestart(); }
+    },
+    [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
+      if (index == 0) {
+        s_uploadDone = false;
+        // Upload chunks can arrive before the access check runs, so check here too.
+        s_uploadError = auth::roleOf(r) == auth::Role::Admin
+            ? ota::uploadStart(filename, r->contentLength())
+            : String("Admin sign-in needed.");
+      }
+      if (s_uploadError.length()) return;            // ignore the rest of a rejected file
+      if (len) s_uploadError = ota::uploadChunk(data, len, index);
+      if (s_uploadError.isEmpty() && final) {
+        s_uploadError = ota::uploadFinish();
+        s_uploadDone = s_uploadError.isEmpty();
+      }
+      if (s_uploadError.length()) ota::uploadAbort();
+    });
+  s_server.on("/api/backup", HTTP_GET, [](AsyncWebServerRequest *r) {
+    const bool secrets = r->hasParam("secrets") && r->getParam("secrets")->value() == "1";
+    AsyncWebServerResponse *res = r->beginResponse(200, "application/json", backupJson(secrets));
+    res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-backup.json\"");
+    res->addHeader("Cache-Control", "no-store");
+    r->send(res);
+  });
+  s_server.on("/api/restore/secrets", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e;
+    if (formArg(r, "admin").length()) e = auth::importAdminHash(formArg(r, "admin"));
+    if (e.length()) { r->send(400, "text/plain", e); return; }
+    if (formArg(r, "host").length() && !net::setHostname(formArg(r, "host"))) {
+      r->send(400, "text/plain", "The backup's device name isn't valid."); return;
+    }
+    // Wi-Fi last: joining may move the device to another network.
+    if (formArg(r, "ssid").length()) net::requestConnect(formArg(r, "ssid"), formArg(r, "pass"));
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+static void addNetworkRoutes() {
+  s_server.on("/network", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_NETWORK_PAGE); });
+  s_server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, statusJson()); });
+  s_server.on("/api/scan", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, net::scanJson()); });
+  s_server.on("/api/wifi", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String ssid = formArg(r, "ssid"); ssid.trim();
+    String pass = formArg(r, "pass");
+    if (ssid.isEmpty() || ssid.length() > 32) { r->send(400, "text/plain", "Network name must be 1-32 characters."); return; }
+    if (pass.length() && (pass.length() < 8 || pass.length() > 63)) {
+      r->send(400, "text/plain", "Wi-Fi passwords are 8-63 characters (or blank for an open network)."); return;
+    }
+    net::requestConnect(ssid, pass);
+    r->send(200, "text/plain", "ok");
+  });
+  s_server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (net::setHostname(formArg(r, "name"))) r->send(200, "text/plain", "ok");
+    else r->send(400, "text/plain", "Use 1-32 letters, numbers or dashes (not at the start or end).");
+  });
+  s_server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *r) {
+    net::requestForget();
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+// ---- start-up -----------------------------------------------------------------------------
+
+void begin() {
+  ota::begin();
+  auth::begin();
+  net::begin();
+  s_ui.begin("ui", false);
+  s_accent = s_ui.getString("accent", "");
+
+  // Diagnostic: log every request while the setup hotspot is up (-DCAPTIVE_DIAG=1).
+  s_server.addMiddleware([](AsyncWebServerRequest *r, ArMiddlewareNext next) {
+    if (CAPTIVE_DIAG && net::mode() == net::Mode::Hotspot) {
+      String ua = r->hasHeader("User-Agent") ? r->getHeader("User-Agent")->value() : String("-");
+      if (ua.length() > 70) ua = ua.substring(0, 70) + "...";
+      Serial.printf("[%7.1fs] http: %s %s%s from %s [%s]\r\n", millis() / 1000.0,
+                    r->methodToString(), r->host().c_str(), r->url().c_str(),
+                    r->client()->remoteIP().toString().c_str(), ua.c_str());
+    }
+    next();
+  });
+  // RFC 8908 Captive Portal API: tell phones that ask that sign-in is needed, and where.
+  s_server.addMiddleware([](AsyncWebServerRequest *r, ArMiddlewareNext next) {
+    if (net::mode() == net::Mode::Hotspot && r->url() == "/" && r->hasHeader("Accept") &&
+        r->getHeader("Accept")->value().indexOf("captive+json") >= 0) {
+      String j = "{\"captive\":true,\"user-portal-url\":\"http://" + net::ip().toString() + "/\"}";
+      AsyncWebServerResponse *res = r->beginResponse(200, "application/captive+json", j);
+      res->addHeader("Cache-Control", "private, no-store");
+      r->send(res);
+      return;
+    }
+    next();
+  });
+  s_server.addMiddleware(guard);
+}
+
+void start() {
+  addAssetRoutes();
+  addAuthRoutes();
+  addFirmwareRoutes();
+  addNetworkRoutes();
+  for (const char *path : PROBE_PATHS) {
+    s_server.on(path, HTTP_ANY, [](AsyncWebServerRequest *r) {
+      if (net::mode() == net::Mode::Hotspot) redirectToPortal(r);
+      else r->send(404, "text/plain", "Not found");
+    });
+  }
+  // Captive portal: in hotspot mode, anything else (phone "is there internet?" checks,
+  // typed URLs) goes to the home page.
+  s_server.onNotFound([](AsyncWebServerRequest *r) {
+    if (net::mode() == net::Mode::Hotspot) redirectToPortal(r);
+    else r->send(404, "text/plain", "Not found");
+  });
+  s_server.begin();
+  s_started = true;
+  Serial.printf("[%7.1fs] web: server started on port 80\r\n", millis() / 1000.0);
+}
+
+}  // namespace webui

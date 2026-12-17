@@ -1,0 +1,51 @@
+// esp-webui-core — the web server, sign-in checks and the shared routes.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// In the project's setup():          In loop():
+//   ... the project's own begin()s     webui::loop();
+//   webui::begin();                    ...
+//   ... the project's routes on webui::server()
+//   webui::start();
+//
+// webui::begin() starts firmware-update checks, sign-in and the network.
+// webui::start() adds the shared routes (after the project's, so a project route
+// like /api/me/password wins over the shared /api/me) and starts the server.
+#pragma once
+#include <Arduino.h>
+#include <ESPAsyncWebServer.h>
+#include "auth.h"
+
+namespace webui {
+
+AsyncWebServer &server();
+void begin();
+void start();
+void loop();
+bool started();
+
+// Who may open a URL. The shared pages and APIs are handled by the library;
+// appNeed() decides the project's own (the default is Admin for everything else).
+enum class Need { Public, User, Admin };   // User = any signed-in account, or the admin
+
+// Erase every setting (the library's and WEBUI_APP_NAMESPACES) and restart.
+void factoryReset();
+
+// ---- helpers for the project's routes ---------------------------------------------
+void sendPage(AsyncWebServerRequest *r, const char *html);              // no-store HTML from flash
+void sendProgmem(AsyncWebServerRequest *r, const char *type, const char *data, bool cache);
+void sendJson(AsyncWebServerRequest *r, const String &json);
+void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson = String());
+void redirect(AsyncWebServerRequest *r, const String &to);
+String formArg(AsyncWebServerRequest *r, const char *name);
+int    intArg(AsyncWebServerRequest *r, const char *name, int def);
+String accent();                    // "" = default
+void   setIconVersion(uint32_t v);  // pages put it in place of ICONVER0 (home-screen icon links)
+
+// ---- hooks: define any of these in the project (all optional) -----------------------
+Need appNeed(const String &url);                  // the project's own pages and APIs
+void appStatus(String &json);                     // add fields to /api/status: ",\"knob\":{...}"
+void appMe(String &json, const auth::Who &who);   // add fields to /api/me
+void appBackup(String &json, bool secrets);       // add the project's part to the backup file
+void appSignedOut(int user);                      // sign-out: close live connections (-1 = everyone)
+
+}  // namespace webui
