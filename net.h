@@ -42,6 +42,21 @@ void requestBackup(const String &ssid, const String &pass);    // empty pass + s
 void requestForgetBackup();
 bool setHostname(const String &name);  // validates; returns false if invalid
 
+// Fixed IP address, kept per Wi-Fi network (by name) and for Ethernet. A network
+// without one gets its address from the router. If the gateway doesn't answer
+// from a fixed address, the device uses an automatic one until it restarts or the
+// setting is saved again (ipWarning() says so).
+String ipJson();                        // {"main":{..},"backup":{..},"eth":{..},"cur":{..},"warn":".."}
+String ipBackupJson();                  // [{"ssid":..,"ip":..,"gw":..,"mask":..,"dns":..},{"eth":1,..}]
+// Save one: target is a saved network's name, or eth. ip "" = automatic. check: when
+// that connection is in use, refuse an address something else answers on.
+// Returns "" or a plain-language error.
+// now: take effect at once if that connection is in use (rejoining); else at its next join.
+String setFixedIp(const String &ssid, bool eth, const String &ip, const String &gw,
+                  const String &mask, const String &dns, bool check, bool now = true);
+void clearFixedIps();                   // every connection back to automatic
+String ipWarning();
+
 // Scan helper for the UI: returns JSON {"scanning":true} or {"networks":[...]}
 String scanJson();
 

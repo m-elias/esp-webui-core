@@ -6,7 +6,9 @@ it gets the same look, the same sign-in, and the same fixes:
 - **Network**: Wi-Fi that always joins the strongest access point of a network (and
   moves to a stronger one), an optional backup network (used when the main one
   can't be joined, left again once the main one is back), a setup hotspot named after the MAC with a captive
-  "sign in to network" page, `<name>.local` names, optional wired Ethernet first.
+  "sign in to network" page, `<name>.local` names, optional wired Ethernet first, and
+  an optional fixed IP address per network (checked for clashes before it's saved,
+  with a fall-back to automatic if the gateway doesn't answer).
 - **Sign-in**: first-run admin password, sign-in page, Show on every password field,
   sessions kept across restarts (30 days unused), lock-out after wrong passwords,
   optional other accounts (see `accounts.h`), recovery button.
@@ -111,7 +113,7 @@ Pages: `/login`, `/setup`, `/network`, `/update`. Icons: `/favicon.ico`,
 `/touch.css`, `/theme.css`, `/webui.js`, `/nav.js`, `/restore.js`.
 APIs: `/api/status`, `/api/me`, `/api/login`, `/api/login/names`, `/api/login/approve`, `/api/logout`,
 `/api/setup`, `/api/setup/restore`, `/api/scan`, `/api/wifi`, `/api/hostname`,
-`/api/forget`, `/api/restart`, `/api/fw`, `/api/fw/upload`, `/api/fw/rollback`,
+`/api/forget`, `/api/ip`, `/api/restart`, `/api/fw`, `/api/fw/upload`, `/api/fw/rollback`,
 `/api/backup`, `/api/restore/secrets`, `/api/settings/ui`, `/api/settings/icon`,
 `/api/settings/icon/default`, `/api/users/admin`,
 `/api/users/signoutall`, `/api/users/factoryreset`.

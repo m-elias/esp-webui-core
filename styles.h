@@ -407,6 +407,9 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .strips.cols .fader .fill { left:calc(50% - 4px); width:8px; bottom:0; height:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.cols .fader .knob { left:2px; bottom:calc((100% - var(--k)) * var(--f)); }
 .dirty { color:#e67e22; font-size:.8em; }
+.ip-fields { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }   /* Network > IP address */
+.ip-fields .form-group { min-width:0; }
+.card > .status.warn-box { margin:0 0 12px; font-size:15px; text-align:left; }
 .status.warn-box a, .status.error a { color:inherit; font-weight:600; text-decoration:underline; }
 .status.warn-box { display:block; background:#e67e22; color:#fff; }
 .stepper { display:flex; align-items:stretch; gap:6px; flex:1; min-width:0; }
@@ -557,11 +560,23 @@ select { padding-right:48px; cursor:pointer;
 @media (min-width:640px) { .tabbar .tabs .lg { display:inline; } .tabbar .tabs .sm { display:none; } .tabbar .tabs a { font-size:16px; } }
 .tabbar .tabs.op { border:0; justify-content:space-between; align-items:center; padding:8px 15px; color:#b8c2cc; font-size:14px; }
 .tabbar .tabs.op a { flex:none; padding:6px 0; border:0; color:#dde2e8; text-decoration:underline; }
-.pinline { max-width:1024px; margin:6px auto 0; padding:0 15px; font-size:13px; color:#b8c2cc; text-align:center;
-.pinline .pinfw { color:#93a0b3; white-space:nowrap; }
+.pinline { max-width:1024px; margin:6px auto 0; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+/* Pinned tiles: one chip each; tapping a chip unpins it */
+.pchip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:3px 10px; border-radius:999px;
+  background:#1d2532; border:1px solid #2f3b4d; color:#dde2e8; font:600 13px/1.4 inherit; font-family:inherit; cursor:pointer;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.pinline b { color:#dde2e8; font-weight:600; }
-.pinline .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:1px; }
+.pchip .badge { padding:0 6px; font-size:12px; }
+.pchip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:2px; }
+.pchip.lost { cursor:default; border-color:#7a3a35; }
+/* The pin on each info tile */
+.status-item.tb { position:relative; padding-right:30px; }
+.status-item.tb { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.tpin { position:absolute; top:8px; right:10px; color:#5d6a7d; display:flex; pointer-events:none; }
+.tpin svg { transform:rotate(45deg); }
+.status-item.tb:hover .tpin { color:#93a0b3; }
+.status-item.pinned { box-shadow:inset 0 0 0 1px var(--accent); }
+.status-item.pinned .tpin { color:var(--accent); }
+.status-item.pinned .tpin svg { transform:none; }
 .dot.ok { background:#2ecc71; } .dot.mid { background:#f0a030; } .dot.bad { background:#e74c3c; }
 .h2note { font-size:.75em; font-weight:400; color:#93a0b3; }
 /* Tabs: on wide screens the labels read like the card titles */

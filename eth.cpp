@@ -66,6 +66,15 @@ int speedMbps()    { return s_link ? ETH.linkSpeed() : 0; }
 bool fullDuplex()  { return s_link && ETH.fullDuplex(); }
 String mac()       { return s_started ? ETH.macAddress() : String(); }
 void setHostname(const char *name) { if (s_started) ETH.setHostname(name); }
+void config(uint32_t ip, uint32_t gw, uint32_t mask, uint32_t dns) {
+  if (!s_started) return;
+  if (ip) { ETH.config(IPAddress(ip), IPAddress(gw), IPAddress(mask), IPAddress(dns)); logf("fixed address %s", IPAddress(ip).toString().c_str()); }
+  else ETH.config(IPAddress((uint32_t)0), IPAddress((uint32_t)0), IPAddress((uint32_t)0));
+}
+IPAddress gateway() { return hasIp() ? ETH.gatewayIP() : IPAddress(); }
+IPAddress subnet()  { return hasIp() ? ETH.subnetMask() : IPAddress(); }
+IPAddress dns()     { return hasIp() ? ETH.dnsIP() : IPAddress(); }
+void *netif()       { return s_started ? (void *)ETH.netif() : nullptr; }
 
 }  // namespace eth
 
@@ -81,6 +90,11 @@ int speedMbps()    { return 0; }
 bool fullDuplex()  { return false; }
 String mac()       { return String(); }
 void setHostname(const char *) {}
+void config(uint32_t, uint32_t, uint32_t, uint32_t) {}
+IPAddress gateway() { return IPAddress(); }
+IPAddress subnet()  { return IPAddress(); }
+IPAddress dns()     { return IPAddress(); }
+void *netif()       { return nullptr; }
 }  // namespace eth
 
 #endif

@@ -4,6 +4,7 @@
 #include "webui_config.h"
 #include "webui.h"
 #include "accounts.h"
+#include "net.h"
 #include <ESPAsyncWebServer.h>
 #include <Preferences.h>
 #include <SHA2Builder.h>
@@ -203,7 +204,7 @@ void loop() {
 
   // Recovery button. Acts on release, so holding on to the next stage never
   // does the earlier one first:
-  //   release 10-30 s  clear the admin password and sign everyone out
+  //   release 10-30 s  clear the admin password, sign everyone out, automatic IP addresses
   //   held 30 s        erase every setting (factory reset), right away
   static bool     wasDown = false;
   static uint32_t downAt = 0;
@@ -220,7 +221,10 @@ void loop() {
     webui::factoryReset();               // does not return
   }
   s_buttonStage = !down ? 0 : held >= RESET_HOLD_MS ? 2 : 1;
-  if (!down && wasDown && held >= RESET_HOLD_MS) clearPasswords("with the BOOT button");
+  if (!down && wasDown && held >= RESET_HOLD_MS) {
+    clearPasswords("with the BOOT button");
+    net::clearFixedIps();                // a wrong fixed address can't lock anyone out either
+  }
   if (WEBUI_APPROVAL && !down && wasDown && held > 30 && held < 1500) approve("with the " WEBUI_BUTTON_NAME " button");
   wasDown = down;
 
