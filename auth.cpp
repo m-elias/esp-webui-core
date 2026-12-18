@@ -335,6 +335,12 @@ String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res
   int user = -1;
   if (asAdmin) {
     if (admin.length() && checkPassword(pw, admin)) role = Role::Admin;
+#if WEBUI_SIGNIN_BY_PASSWORD
+    else if (name.isEmpty() && admin.length()) {   // not the admin's: whose is it?
+      err = users::checkByPassword(pw, user);
+      if (err.isEmpty()) role = Role::User;
+    }
+#endif
   } else {
     err = users::check(name, pw, user);
     if (err.isEmpty()) role = Role::User;

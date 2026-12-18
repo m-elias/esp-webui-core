@@ -99,6 +99,21 @@
 #define WEBUI_ACCOUNT_FORGOT "Forgot your password? Ask the admin to reset it."
 #endif
 
+// Sign-in by password alone (optional): no name list on the sign-in page. The admin
+// password signs in as admin; otherwise the project's users::checkByPassword() finds
+// the account (so every account, and the admin, needs a different password).
+// Without other accounts the page is already password-only.
+#ifndef WEBUI_SIGNIN_BY_PASSWORD
+#define WEBUI_SIGNIN_BY_PASSWORD 0
+#endif
+#ifndef WEBUI_SIGNIN_HINT            // under the password field
+#if WEBUI_SIGNIN_BY_PASSWORD
+#define WEBUI_SIGNIN_HINT "Your password signs you in to your account."
+#else
+#define WEBUI_SIGNIN_HINT "Admin password."
+#endif
+#endif
+
 // Sign-in by approval at the device (optional). The sign-in page gets a "No password?"
 // card; the browser waits up to 20 s while the project approves it with auth::approve()
 // (e.g. a key press on the device; the recovery button's short press does it too).
