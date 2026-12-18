@@ -98,7 +98,11 @@
 // The forgotten-password note.
 #define WEBUI_RECOVERY_INFO "<div class='info'><p id='wuiRecov'>" WEBUI_RECOVERY_TEXT "</p></div>"
 
+// Running time: on the Ethernet card when there is one (it has room), else on the Wi-Fi card.
+#define WEBUI_UPTIME_TILE "      <div class=\"status-item\"><span>Running for</span><span id=\"upt\">…</span></div>\n"
+
 #if WEBUI_ETH
+#define WEBUI_WIFI_UPTIME_TILE ""
 #define WEBUI_HOTSPOT_AFTER_RESET "Without Ethernet the device restarts with its open setup hotspot."
 #define WEBUI_FORGET_HINT "Without Ethernet, the device will start its setup hotspot."
 #define WEBUI_ETH_CARD \
@@ -108,11 +112,13 @@
   "      <div class=\"status-item\"><span>Cable</span><span id=\"eLink\">…</span></div>\n" \
   "      <div class=\"status-item\"><span>Address</span><span id=\"eAddr\">…</span></div>\n" \
   "      <div class=\"status-item\"><span>MAC</span><span id=\"eMac\">…</span></div>\n" \
+  WEBUI_UPTIME_TILE \
   "    </div>\n" \
   "    <p class=\"hint\">Ethernet comes first. Wi-Fi is only used while the cable is unplugged or gets no address.</p>\n" \
   "  </div>\n" \
   ""
 #else
+#define WEBUI_WIFI_UPTIME_TILE WEBUI_UPTIME_TILE
 #define WEBUI_HOTSPOT_AFTER_RESET "The device restarts with its open setup hotspot."
 #define WEBUI_FORGET_HINT "The device will start its setup hotspot."
 #define WEBUI_ETH_CARD ""
@@ -136,7 +142,7 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
       <div class="status-item"><span>Signal</span><span id="rssi">…</span></div>
       <div class="status-item"><span>Access point</span><span id="ap">…</span></div>
       <div class="status-item"><span>Address</span><span id="addr">…</span></div>
-      <div class="status-item"><span>Running for</span><span id="upt">…</span></div>
+      )rawliteral" WEBUI_WIFI_UPTIME_TILE R"rawliteral(
     </div>
     <button class="touch-button secondary" id="pinBtn" onclick="navSetPin(!navPinned())">Pin to top of every page</button>
     <p class="hint">Keeps the connection, address, running time and firmware version under the tabs on every page. Only on this browser.</p>
@@ -333,13 +339,12 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     </div>
   </div>
 
+  <div class="cards">
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Restarts</h2>
     <div id="rsList"></div>
     <p class="hint">The last 5, newest first; a crash or hang is marked. "Ran" is how long it had been running, "low" the least free memory it had before that restart.</p>
   </div>
-
-  <div class="card-cols">
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Install an update</h2>
     <div class="form-group">
@@ -363,7 +368,6 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     <button class="touch-button secondary" id="rbBtn" onclick="rollback()">Switch back</button>
     <p class="hint" id="rbHint">Restarts into the previous firmware. Your settings are kept.</p>
   </div>
-  </div>
   <div class="card" id="backup">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup &amp; restore</h2>
     <p class="hint">)rawliteral" WEBUI_BACKUP_WHAT R"rawliteral( Keep it somewhere safe; restoring it brings it back, on this device or a replacement.</p>
@@ -379,6 +383,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     <input type="file" id="rsFile" accept=".json,application/json" style="display:none" onchange="restoreFile(this.files[0]);this.value=''">
     <p class="ed-note" id="rsNote"></p>
   </div>
+  </div>
 </div>
 <script src="/restore.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
@@ -393,7 +398,7 @@ async function load(){
 }
 function render(f){
     info=f;
-    $('ver').textContent=f.version; $('built').textContent=f.built; $('chip').textContent=f.chip;
+    $('ver').textContent=fwv(f.version); $('built').textContent=f.built; $('chip').textContent=f.chip;
     $('uptime').textContent=upFor(f.uptime);
     const kb=b=>Math.round(b/1024)+' KB';
     if(f.heap) $('heap').textContent=kb(f.heap.free)+', low '+kb(f.heap.min);
@@ -405,9 +410,9 @@ function render(f){
     if(o&&o.hasImage){
       $('slotCard').style.display='block';
       const bad=o.state=='invalid'||o.state=='aborted';
-      $('otherVer').innerHTML=(o.version||'unknown')+(bad?' <span class="badge warn">not confirmed</span>':'');
+      $('otherVer').innerHTML=(fwv(o.version)||'unknown')+(bad?' <span class="badge warn">not confirmed</span>':'');
       $('rbBtn').style.display=bad?'none':'';
-      $('rbBtn').textContent='Switch back to '+(o.version||'previous');
+      $('rbBtn').textContent='Switch back to '+(fwv(o.version)||'previous');
       $('rbHint').textContent=bad?'That version was never confirmed (it crashed, hung, or was switched away from within 30 s). Upload it again to use it.':
         'Restarts into the previous firmware. Your settings are kept.';
     } else $('slotCard').style.display='none';
@@ -421,6 +426,7 @@ function done(text,ok){
 // Compares firmware slots, not version names, so re-installing the same
 // version (or a build with an unchanged name) is followed correctly.
 function follow(prevVer,prevSlot){
+  prevVer=fwv(prevVer);
   busy=true; quietLost=true;
   const t0=Date.now(); let wentDown=false, phase='restart', newVer=null;
   const tick=async()=>{
@@ -432,7 +438,7 @@ function follow(prevVer,prevSlot){
       $('progText').textContent='Restarting… '+secs+' s';
       if(f && (wentDown||secs>8)){
         if(f.running.label===prevSlot){ done('Still running '+prevVer+'. The new firmware did not start and was rolled back.',false); return; }
-        newVer=f.version; render(f);
+        newVer=fwv(f.version); render(f);
         if(!f.pendingVerify){ done('Now running '+newVer+'.',true); return; }
         phase='confirm';
       }
@@ -644,6 +650,8 @@ function sigHtml(r){if(!r)return '—';
 const L=r>=-55?['Excellent','#27ae60']:r>=-67?['Good','#7cb342']:r>=-75?['Weak','#f39c12']:['Poor','#e74c3c'];
 const w=Math.max(5,Math.min(100,(r+90)*2));
 return '<span class="sig"><span class="sigbar"><i style="width:'+w+'%;background:'+L[1]+'"></i></span>'+L[0]+' · '+r+' dBm</span>';}
+// Firmware versions read the same everywhere: "v0.3.27" (a leading v added if missing).
+function fwv(v){ return v&&/^\d/.test(v)?'v'+v:(v||''); }
 // Seconds as "3 d 4 h", "2 h 15 min", "12 min", "45 s" (how long the device has been running).
 function upFor(s){
   if(s==null) return '—';
@@ -659,7 +667,51 @@ function msg(t,ok){
   m.textContent=t; m.className='status '+(ok?'success':'error'); m.style.display='block';
   m.title=ok?'':'Tap to close'; m.onclick=()=>{ m.style.display='none'; };
   clearTimeout(msg.t); if(ok) msg.t=setTimeout(()=>{ m.style.display='none'; },4000);
+  if(window.wuiSaved) wuiSaved(ok);
 }
+
+// Unsaved changes: every card with a "Save…" button gets a "Not saved" badge just below
+// that button while its fields differ from what was last loaded or saved. A card's
+// starting values are taken when someone first touches it (so values the page fills in
+// after loading count as saved); a green message after its Save button was pressed
+// counts as saved (a red one doesn't). Buttons with data-dirty="own" (pages that track it themselves) are left alone.
+(function(){
+  const fields=c=>[...c.querySelectorAll('input,select,textarea')].filter(e=>e.type!='file'&&e.type!='button');
+  const val=e=>e.type=='checkbox'||e.type=='radio'?(e.checked?'1':'0'):e.value;
+  const snap=c=>fields(c).map(val).join('\u0001');
+  let pending=null, pendingAt=0;
+  function badge(btn){
+    if(btn._wuiBadge) return btn._wuiBadge;
+    const b=document.createElement('span'); b.className='badge warn'; b.textContent='Not saved';
+    b.style.cssText='display:none;margin-top:6px;align-self:center';
+    const w=document.createElement('div');
+    w.style.cssText=btn.parentNode.classList.contains('btn-row')?'flex:1;min-width:150px;display:flex;flex-direction:column;align-items:stretch':'display:flex;flex-direction:column;align-items:center';
+    btn.parentNode.insertBefore(w,btn); w.appendChild(btn); w.appendChild(b);
+    return btn._wuiBadge=b;
+  }
+  const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^Save\b/.test(b.textContent.trim())&&b.dataset.dirty!='own');
+  function check(c){
+    if(c._wuiBase==null) return;
+    const d=snap(c)!=c._wuiBase;
+    saveBtns(c).forEach(b=>{ badge(b).style.display=d?'':'none'; });
+  }
+  function cardOf(e){ const c=e.target.closest&&e.target.closest('.card'); return c&&saveBtns(c).length?c:null; }
+  // first touch: remember the card's values before the change
+  ['pointerdown','focusin','keydown'].forEach(t=>document.addEventListener(t,e=>{
+    const c=cardOf(e); if(c&&c._wuiBase==null) c._wuiBase=snap(c);
+  },true));
+  ['input','change','click'].forEach(t=>document.addEventListener(t,e=>{ const c=cardOf(e); if(c) setTimeout(()=>check(c),0); }));
+  document.addEventListener('click',e=>{
+    const b=e.target.closest&&e.target.closest('button'); if(!b) return;
+    const c=b.closest('.card');
+    if(c&&saveBtns(c).includes(b)){ pending=c; pendingAt=Date.now(); }
+  },true);
+  // a green message soon after a Save press: that card is saved
+  window.wuiSaved=ok=>{
+    if(ok&&pending&&Date.now()-pendingAt<15000){ pending._wuiBase=snap(pending); check(pending); }
+    pending=null;
+  };
+})();
 
 // ---- shared cards (pages.h WEBUI_CARD_*): they talk to the page's #msg box ----
 const wui={
@@ -786,7 +838,7 @@ const char WEBUI_NAV_JS[] PROGMEM = R"rawliteral(
         s.linked?`<span class="dot ${q}"></span><b>${esc(s.active||s.ssid)}</b>${s.onBackup?' (backup)':''} · ${s.rssi} dBm · ${esc(s.ip)}`:
         '<span class="dot bad"></span>Connecting…';
       if(s.uptime!=null) l.innerHTML+=` <span class="pinfw">· up ${upFor(s.uptime)}</span>`;
-      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(s.fw)}</span>`;
+      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(fwv(s.fw))}</span>`;
     }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
   }
   function pin(){
