@@ -99,6 +99,24 @@
 #define WEBUI_ACCOUNT_FORGOT "Forgot your password? Ask the admin to reset it."
 #endif
 
+// Sign-in by approval at the device (optional). The sign-in page gets a "No password?"
+// card; the browser waits up to 20 s while the project approves it with auth::approve()
+// (e.g. a key press on the device; the recovery button's short press does it too).
+// The approved browser is signed in to account WEBUI_APPROVAL_ACCOUNT (accounts.h),
+// which the project's users::valid() must accept.
+#ifndef WEBUI_APPROVAL
+#define WEBUI_APPROVAL 0
+#endif
+#ifndef WEBUI_APPROVAL_ACCOUNT
+#define WEBUI_APPROVAL_ACCOUNT 0
+#endif
+#ifndef WEBUI_APPROVAL_TEXT          // what to do, on the sign-in page
+#define WEBUI_APPROVAL_TEXT "Press this, then approve it on the device within 20 seconds."
+#endif
+#ifndef WEBUI_APPROVAL_WAITING       // the button while waiting ("… 15 s" is added)
+#define WEBUI_APPROVAL_WAITING "Waiting for approval on the device\u2026"
+#endif
+
 // Backup file format version: raise it when the project's part changes so older
 // firmware refuses a newer file.
 #ifndef WEBUI_BACKUP_FORMAT
