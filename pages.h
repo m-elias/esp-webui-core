@@ -34,7 +34,10 @@
   "<title>" title "</title><script>if(!/^[0-9.]+$/.test(location.hostname))" \
   "document.title=document.title.split(' - ')[0]+' - '+location.hostname.replace(/\\.local$/,'');</script>" \
   "<link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'><link rel='stylesheet' href='/theme.css'>" \
-  "<script src='/webui.js?v=" FW_VERSION "'></script><script src='/nav.js?v=" FW_VERSION "' defer></script></head>"
+  "<script src='/webui.js?v=" FW_VERSION "'></script><script src='/nav.js?v=" FW_VERSION "' defer onerror=\"wuiNavRetry(this)\"></script>" \
+  /* the tab bar comes from /nav.js: if that load fails (device busy), try again */ \
+  "<script>function wuiNavRetry(e,n){n=(n||0)+1;if(n>4)return;setTimeout(function(){var s=document.createElement('script');" \
+  "s.src=e.src.split('&')[0]+'&r='+n;s.onerror=function(){wuiNavRetry(s,n)};document.head.appendChild(s)},700*n)}</script></head>"
 
 // ---- cards for a project's Settings page ----------------------------------------
 // Each needs a <div id="msg" class="status"></div> at the top of the page. Their
