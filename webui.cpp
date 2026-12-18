@@ -5,6 +5,7 @@
 #include "net.h"
 #include "eth.h"
 #include "ota.h"
+#include "restarts.h"
 #include "auth.h"
 #include "accounts.h"
 #include "styles.h"
@@ -104,12 +105,14 @@ void factoryReset() {
     if (p.begin(ns, false)) { p.clear(); p.end(); }
   }
   Serial.printf("[%7.1fs] webui: FACTORY RESET: all settings erased, restarting\r\n", millis() / 1000.0);
+  restarts::because("Factory reset");
   Serial.flush();
   delay(200);
   ESP.restart();
 }
 
 void loop() {
+  restarts::loop();
   net::loop();
   ota::loop(s_started);
   auth::loop();
@@ -294,6 +297,7 @@ static void addAuthRoutes() {
   });
   s_server.on("/api/restart", HTTP_POST, [](AsyncWebServerRequest *r) {
     r->send(200, "text/plain", "ok");
+    restarts::because("Restart button");
     ota::scheduleRestart(800);
   });
 }
@@ -328,7 +332,7 @@ static void addFirmwareRoutes() {
     [](AsyncWebServerRequest *r) {
       if (s_uploadError.length()) r->send(400, "text/plain", s_uploadError);
       else if (!s_uploadDone) r->send(400, "text/plain", "No firmware file received.");
-      else { r->send(200, "text/plain", "ok"); ota::scheduleRestart(); }
+      else { r->send(200, "text/plain", "ok"); restarts::because("Update"); ota::scheduleRestart(); }
     },
     [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
       if (index == 0) {
@@ -400,6 +404,7 @@ static void addNetworkRoutes() {
 // ---- start-up -----------------------------------------------------------------------------
 
 void begin() {
+  restarts::begin();
   ota::begin();
   auth::begin();
   net::begin();
