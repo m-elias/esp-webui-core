@@ -647,7 +647,51 @@ function msg(t,ok){
   m.textContent=t; m.className='status '+(ok?'success':'error'); m.style.display='block';
   m.title=ok?'':'Tap to close'; m.onclick=()=>{ m.style.display='none'; };
   clearTimeout(msg.t); if(ok) msg.t=setTimeout(()=>{ m.style.display='none'; },4000);
+  if(window.wuiSaved) wuiSaved(ok);
 }
+
+// Unsaved changes: every card with a "Save…" button gets a "Not saved" badge just below
+// that button while its fields differ from what was last loaded or saved. A card's
+// starting values are taken when someone first touches it (so values the page fills in
+// after loading count as saved); a green message after its Save button was pressed
+// counts as saved (a red one doesn't). Buttons with data-dirty="own" (pages that track it themselves) are left alone.
+(function(){
+  const fields=c=>[...c.querySelectorAll('input,select,textarea')].filter(e=>e.type!='file'&&e.type!='button');
+  const val=e=>e.type=='checkbox'||e.type=='radio'?(e.checked?'1':'0'):e.value;
+  const snap=c=>fields(c).map(val).join('\u0001');
+  let pending=null, pendingAt=0;
+  function badge(btn){
+    if(btn._wuiBadge) return btn._wuiBadge;
+    const b=document.createElement('span'); b.className='badge warn'; b.textContent='Not saved';
+    b.style.cssText='display:none;margin-top:6px;align-self:center';
+    const w=document.createElement('div');
+    w.style.cssText=btn.parentNode.classList.contains('btn-row')?'flex:1;min-width:150px;display:flex;flex-direction:column;align-items:stretch':'display:flex;flex-direction:column;align-items:center';
+    btn.parentNode.insertBefore(w,btn); w.appendChild(btn); w.appendChild(b);
+    return btn._wuiBadge=b;
+  }
+  const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^Save\b/.test(b.textContent.trim())&&b.dataset.dirty!='own');
+  function check(c){
+    if(c._wuiBase==null) return;
+    const d=snap(c)!=c._wuiBase;
+    saveBtns(c).forEach(b=>{ badge(b).style.display=d?'':'none'; });
+  }
+  function cardOf(e){ const c=e.target.closest&&e.target.closest('.card'); return c&&saveBtns(c).length?c:null; }
+  // first touch: remember the card's values before the change
+  ['pointerdown','focusin','keydown'].forEach(t=>document.addEventListener(t,e=>{
+    const c=cardOf(e); if(c&&c._wuiBase==null) c._wuiBase=snap(c);
+  },true));
+  ['input','change','click'].forEach(t=>document.addEventListener(t,e=>{ const c=cardOf(e); if(c) setTimeout(()=>check(c),0); }));
+  document.addEventListener('click',e=>{
+    const b=e.target.closest&&e.target.closest('button'); if(!b) return;
+    const c=b.closest('.card');
+    if(c&&saveBtns(c).includes(b)){ pending=c; pendingAt=Date.now(); }
+  },true);
+  // a green message soon after a Save press: that card is saved
+  window.wuiSaved=ok=>{
+    if(ok&&pending&&Date.now()-pendingAt<15000){ pending._wuiBase=snap(pending); check(pending); }
+    pending=null;
+  };
+})();
 
 // ---- shared cards (pages.h WEBUI_CARD_*): they talk to the page's #msg box ----
 const wui={
