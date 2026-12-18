@@ -5,6 +5,7 @@
 #include <esp_heap_caps.h>
 #include <esp_attr.h>
 #include <esp_sntp.h>
+#include <esp_app_desc.h>
 #include <time.h>
 
 namespace restarts {
@@ -95,6 +96,10 @@ void begin() {
   if (p.isKey("recs")) p.remove("recs");
   s_n = p.getBytes(KEY, s_recs, sizeof s_recs) / sizeof(Rec);
   if (s_n > KEEP) s_n = KEEP;
+  // A new firmware starts a new history: only the restart into it is kept.
+  char build[17];
+  esp_app_get_elf_sha256(build, sizeof build);
+  if (p.getString("build", "") != build) { s_n = 0; p.putString("build", build); }
   memmove(&s_recs[1], &s_recs[0], sizeof(Rec) * (KEEP - 1));
   s_recs[0] = now;
   if (s_n < KEEP) s_n++;

@@ -345,7 +345,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Restarts</h2>
     <div id="rsList"></div>
-    <p class="hint">The last 5, newest first, with when they happened (once the device has the time from the internet); a crash or hang is marked.</p>
+    <p class="hint">Since this firmware was installed (the last 5), newest first; a crash or hang is marked.</p>
   </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Install an update</h2>
