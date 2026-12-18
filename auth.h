@@ -49,6 +49,15 @@ void   clearPasswords(const char *where);
 int    buttonStage();
 bool   hasButton();
 
+// Sign-in by approval at the device (WEBUI_APPROVAL): start returns a request id
+// (secret, kept by the browser); poll reports "pending", "approved" or "expired"; on
+// "approved", cookieOut is the Set-Cookie value to send back (picked up once).
+// A newer request replaces an older one.
+String approvalStart(String &idOut);
+String approvalPoll(const String &id, String &cookieOut);
+bool   approvalPending();          // e.g. to flash a key or LED
+// Approve the waiting request (where = for the log). False if nothing was waiting.
+bool   approve(const char *where);
 void logout(AsyncWebServerRequest *r, AsyncWebServerResponse *res);
 void signOutAll();                 // every device, including this one
 int  sessionCount();

@@ -92,13 +92,21 @@ Rules: DESIGN.md.
 **Other accounts**: implement the functions in `accounts.h` (the soundboard's
 musicians do); without them only the admin can sign in.
 
+**Sign-in by approval** (optional): `WEBUI_APPROVAL 1` adds a "No password?" card to
+the sign-in page. The project shows that a request is waiting
+(`auth::approvalPending()`, e.g. a flashing key) and approves it with
+`auth::approve("with the X key")`; a short press of the recovery button approves too.
+The browser is signed in to account `WEBUI_APPROVAL_ACCOUNT` (default 0; the project's
+`accounts.h` functions must accept it). Wording: `WEBUI_APPROVAL_TEXT`,
+`WEBUI_APPROVAL_WAITING`.
+
 ## Shared URLs
 
 Pages: `/login`, `/setup`, `/network`, `/update`. Icons: `/favicon.ico`,
 `/tab-32.png`, `/tab-48.png`, `/icon-180.png`, `/icon-192.png`, `/icon-512.png`,
 `/icon-512.jpg`, `/manifest.json`. Scripts and styles:
 `/touch.css`, `/theme.css`, `/webui.js`, `/nav.js`, `/restore.js`.
-APIs: `/api/status`, `/api/me`, `/api/login`, `/api/login/names`, `/api/logout`,
+APIs: `/api/status`, `/api/me`, `/api/login`, `/api/login/names`, `/api/login/approve`, `/api/logout`,
 `/api/setup`, `/api/setup/restore`, `/api/scan`, `/api/wifi`, `/api/hostname`,
 `/api/forget`, `/api/restart`, `/api/fw`, `/api/fw/upload`, `/api/fw/rollback`,
 `/api/backup`, `/api/restore/secrets`, `/api/settings/ui`, `/api/settings/icon`,

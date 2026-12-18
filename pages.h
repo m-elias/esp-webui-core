@@ -4,6 +4,8 @@
 // Layout and wording rules: DESIGN.md. Change shared parts here, never in a project.
 #pragma once
 #include "webui_config.h"
+#define WEBUI_STR2(x) #x
+#define WEBUI_STR(x) WEBUI_STR2(x)          // a number setting as text in a page
 
 // A card title (the look every card uses).
 #define WEBUI_H2 "<h2 style=\"color:#2c3e50;border-color:#ecf0f1\">"
@@ -542,10 +544,38 @@ const char WEBUI_LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawli
     </div>
     <button class="touch-button" id="go" onclick="login()">Sign in</button>
   </div>
+  <div class="card" id="apprCard" style="display:none">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">No password?</h2>
+    <p class="hint">)rawliteral" WEBUI_APPROVAL_TEXT R"rawliteral(</p>
+    <button class="touch-button secondary" id="apprBtn" onclick="ask()">Ask for approval</button>
+  </div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
 const q=new URLSearchParams(location.search);
+if()rawliteral" WEBUI_STR(WEBUI_APPROVAL) R"rawliteral() $('apprCard').style.display='';
+let waiting=false;
+async function ask(){
+  if(waiting) return;
+  const r=await fetch('/api/login/approve',{method:'POST'});
+  if(!r.ok){ msg(await r.text(),false); return; }
+  const {id}=await r.json();
+  waiting=true; $('apprBtn').disabled=true;
+  const t0=Date.now();
+  const tick=async()=>{
+    const left=20-Math.round((Date.now()-t0)/1000);
+    $('apprBtn').textContent=')rawliteral" WEBUI_APPROVAL_WAITING R"rawliteral( '+Math.max(left,0)+' s';
+    let st='pending';
+    try{ st=await (await fetch('/api/login/approve?id='+id,{cache:'no-store'})).text(); }catch(e){}
+    if(st=='approved'){ location.href='/'; return; }
+    if(st=='expired'||left<=0){
+      waiting=false; $('apprBtn').disabled=false; $('apprBtn').textContent='Ask for approval';
+      msg('Not approved in time (or another device asked after you). Try again.',false); return;
+    }
+    setTimeout(tick,1000);
+  };
+  tick();
+}
 const next=(q.get('next')||'/').startsWith('/')?(q.get('next')||'/'):'/';
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 function who(){ return $('whoG').style.display=='none'?'admin':$('who').value; }

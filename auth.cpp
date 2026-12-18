@@ -24,6 +24,8 @@ static constexpr int      PBKDF2_ITER      = 2000;
 static constexpr int      MAX_FAILS        = 5;
 static constexpr uint32_t LOCKOUT_MS       = 30000;
 static constexpr int      PER_USER_MAX     = 4;    // one account's devices; more replaces its own oldest
+static constexpr uint32_t APPROVAL_WAIT_MS = 20000;   // approve on the device within this
+static constexpr uint32_t PICKUP_WAIT_MS   = 30000;   // then the browser collects its cookie
 
 struct Session {
   char     tok[33];      // empty = free slot
@@ -45,6 +47,14 @@ static int      s_fails[users::MAX + 1];
 static uint32_t s_lockUntil[users::MAX + 1];
 
 static volatile int s_buttonStage = 0;
+
+// Sign-in by approval (WEBUI_APPROVAL): one request at a time.
+static struct {
+  char     id[33];
+  char     tok[33];      // the new session, waiting to be picked up
+  uint8_t  state;        // 0 none, 1 waiting for approval, 2 approved (cookie waiting)
+  uint32_t startMs;
+} s_appr;
 
 static void logf(const char *fmt, ...) {
   char buf[160];
@@ -211,9 +221,16 @@ void loop() {
   }
   s_buttonStage = !down ? 0 : held >= RESET_HOLD_MS ? 2 : 1;
   if (!down && wasDown && held >= RESET_HOLD_MS) clearPasswords("with the BOOT button");
+  if (WEBUI_APPROVAL && !down && wasDown && held > 30 && held < 1500) approve("with the " WEBUI_BUTTON_NAME " button");
   wasDown = down;
 
   std::lock_guard<std::mutex> lk(mtx);
+
+  // Approval requests time out. Signed difference, read under the lock: a request
+  // started on another task a moment ago must not look ~49 days old.
+  const int32_t age = (int32_t)(millis() - s_appr.startMs);
+  if (s_appr.state == 1 && age > (int32_t)APPROVAL_WAIT_MS) { s_appr.state = 0; logf("approval request expired"); }
+  if (s_appr.state == 2 && age > (int32_t)PICKUP_WAIT_MS)  s_appr.state = 0;
 
   // Expire unused sessions and save last-seen dates (at most daily per session).
   static uint32_t lastHousekeep = 0;
@@ -237,6 +254,7 @@ void clearPasswords(const char *where) {
   prefs.remove("admin");
   s_adminHash = "";
   clearSessions();
+  s_appr.state = 0;
   logf("admin password cleared %s, everyone signed out. Open the web page to set a new one.", where);
 }
 
@@ -337,6 +355,40 @@ String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res
   return String();
 }
 
+String approvalStart(String &idOut) {
+  if (!WEBUI_APPROVAL) return "Sign-in by approval isn't available on this device.";
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_adminHash.length()) return "Set up the admin password first.";
+  randomHex(s_appr.id, 16);          // a newer request replaces an older one
+  s_appr.startMs = millis();
+  s_appr.state = 1;
+  idOut = s_appr.id;
+  logf("approval requested: approve it on the device within %lu s", APPROVAL_WAIT_MS / 1000);
+  return String();
+}
+
+String approvalPoll(const String &id, String &cookieOut) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (s_appr.state == 0 || id.length() != 32 || !sameText(s_appr.id, id.c_str())) return "expired";
+  if (s_appr.state == 1) return "pending";
+  cookieOut = cookieFor(s_appr.tok);  // one-time pickup
+  s_appr.state = 0;
+  return "approved";
+}
+
+bool approvalPending() { std::lock_guard<std::mutex> lk(mtx); return s_appr.state == 1; }
+
+bool approve(const char *where) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (s_appr.state != 1) return false;
+  const int user = WEBUI_APPROVAL_ACCOUNT;
+  strcpy(s_appr.tok, newSession(Role::User, user, users::generation(user)));
+  s_appr.state = 2;
+  s_appr.startMs = millis();
+  logf("sign-in approved %s", where);
+  return true;
+}
+
 void logout(AsyncWebServerRequest *r, AsyncWebServerResponse *res) {
   String tok = cookieToken(r);
   std::lock_guard<std::mutex> lk(mtx);
@@ -349,6 +401,7 @@ void logout(AsyncWebServerRequest *r, AsyncWebServerResponse *res) {
 void signOutAll() {
   std::lock_guard<std::mutex> lk(mtx);
   clearSessions();
+  s_appr.state = 0;
   logf("all devices signed out");
 }
 

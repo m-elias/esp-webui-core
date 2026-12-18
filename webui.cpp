@@ -184,7 +184,7 @@ static Need needFor(const String &url) {
   if (url == "/login" || url == "/setup" || url == "/touch.css" || url == "/theme.css" || url == "/webui.js" ||
       url == "/nav.js" || url == "/restore.js" || isProbe(url)) return Need::Public;
   if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
-      url == "/api/login" || url == "/api/login/names") return Need::Public;
+      url == "/api/login" || url == "/api/login/names" || url == "/api/login/approve") return Need::Public;
   if (url == "/network" || url == "/update" || url.startsWith("/api/fw") || url == "/api/status" ||
       url == "/api/scan" || url == "/api/wifi" || url == "/api/hostname" || url == "/api/forget" ||
       url == "/api/restart" || url == "/api/backup" || url.startsWith("/api/restore") ||
@@ -252,6 +252,19 @@ static void addAuthRoutes() {
     if (auth::adminSet()) redirect(r, "/login"); else sendPage(r, WEBUI_SETUP_PAGE);
   });
   s_server.on("/api/login/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, users::namesJson()); });
+  // Sign-in by approval at the device (WEBUI_APPROVAL). Before "/api/login", which
+  // also matches "/api/login/...".
+  s_server.on("/api/login/approve", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String id, e = auth::approvalStart(id);
+    if (e.length()) r->send(400, "text/plain", e); else sendJson(r, "{\"id\":\"" + id + "\"}");
+  });
+  s_server.on("/api/login/approve", HTTP_GET, [](AsyncWebServerRequest *r) {
+    String cookie, st = auth::approvalPoll(formArg(r, "id"), cookie);
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", st);
+    res->addHeader("Cache-Control", "no-store");
+    if (cookie.length()) res->addHeader("Set-Cookie", cookie);
+    r->send(res);
+  });
   // Before /api/setup: a plain "/api/setup" handler also matches "/api/setup/...".
   s_server.on("/api/setup/restore", HTTP_POST, [](AsyncWebServerRequest *r) {
     AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
