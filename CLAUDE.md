@@ -11,7 +11,11 @@ several ESP32 projects (each holds it as a git submodule in `src/webui`).
 - Keep it venue-neutral: no church, venue or person names.
 - Before pushing: `test/build.sh` must pass (ESP32 and ESP32-S3). For page changes,
   look at the pages at 390 px and desktop width.
-- One branch and pull request per change; the owner merges. Projects then move their
-  submodule to the new commit in their own pull request.
+- One branch and pull request per change, **into `next`**; the owner merges.
+- `next` is the test branch: projects' test builds point their submodule at `next`
+  and run on the bench devices. Once every change in it has been tried there, the
+  owner merges `next` into `main` (a pull request from `next`). Only then do projects
+  move their submodule to the new `main` commit, in their own pull request.
+- A fix found while testing goes into `next` the same way (its own branch and PR).
 - ESP32 core 4.0.0 (`core-version.txt`). `NetworkClient`/`WiFiClient::setTimeout`
   takes milliseconds in this core.
