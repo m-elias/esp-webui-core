@@ -101,7 +101,7 @@
 #define WEBUI_RECOVERY_INFO "<div class='info'><p id='wuiRecov'>" WEBUI_RECOVERY_TEXT "</p></div>"
 
 // Running time: on the Ethernet card when there is one (it has room), else on the Wi-Fi card.
-#define WEBUI_UPTIME_TILE "      <div class=\"status-item\"><span>Running for</span><span id=\"upt\">…</span></div>\n"
+#define WEBUI_UPTIME_TILE "      <div class=\"status-item\" data-tile=\"uptime\"></div>\n"
 
 #if WEBUI_ETH
 #define WEBUI_WIFI_UPTIME_TILE ""
@@ -111,9 +111,9 @@
   "  <div class=\"card\">\n" \
   "    <h2 style=\"color:#2c3e50;border-color:#ecf0f1\">Ethernet</h2>\n" \
   "    <div class=\"tiles\">\n" \
-  "      <div class=\"status-item\"><span>Cable</span><span id=\"eLink\">…</span></div>\n" \
-  "      <div class=\"status-item\"><span>Address</span><span id=\"eAddr\">…</span></div>\n" \
-  "      <div class=\"status-item\"><span>MAC</span><span id=\"eMac\">…</span></div>\n" \
+  "      <div class=\"status-item\" data-tile=\"eLink\"></div>\n" \
+  "      <div class=\"status-item\" data-tile=\"eAddr\"></div>\n" \
+  "      <div class=\"status-item\" data-tile=\"eMac\"></div>\n" \
   WEBUI_UPTIME_TILE \
   "    </div>\n" \
   "    <p class=\"hint\">Ethernet comes first. Wi-Fi is only used while the cable is unplugged or gets no address.</p>\n" \
@@ -138,16 +138,15 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Wi-Fi</h2>
     <div class="tiles">
-      <div class="status-item"><span>In use</span><span id="mode">…</span></div>
-      <div class="status-item"><span>Main network</span><span id="saved">…</span></div>
-      <div class="status-item"><span>Backup network</span><span id="saved2">…</span></div>
-      <div class="status-item"><span>Signal</span><span id="rssi">…</span></div>
-      <div class="status-item"><span>Access point</span><span id="ap">…</span></div>
-      <div class="status-item"><span>Address</span><span id="addr">…</span></div>
+      <div class="status-item" data-tile="mode"></div>
+      <div class="status-item" data-tile="saved"></div>
+      <div class="status-item" data-tile="saved2"></div>
+      <div class="status-item" data-tile="rssi"></div>
+      <div class="status-item" data-tile="ap"></div>
+      <div class="status-item" data-tile="addr"></div>
       )rawliteral" WEBUI_WIFI_UPTIME_TILE R"rawliteral(
     </div>
-    <button class="touch-button secondary" id="pinBtn" onclick="navSetPin(!navPinned())">Pin to top of every page</button>
-    <p class="hint">Keeps the connection, address, running time and firmware version under the tabs on every page. Only on this browser.</p>
+    <p class="hint">Tap a tile to keep it under the tabs on every page (this browser only). Tap it again, or tap it there, to unpin.</p>
   </div>
 
   <div class="card-cols">
@@ -209,21 +208,8 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
   </div>
 </div>
 <script>
-document.addEventListener('pinchange',()=>{ const b=document.getElementById('pinBtn'); if(b) b.textContent=navPinned()?'Unpin from the top':'Pin to top of every page'; });
 const $=id=>document.getElementById(id);
 let joining=null, last=null, filled=false;
-function addrLinks(s){
-  if(!s.linked && s.mode=='hotspot') return '<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>';
-  return '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a>'+
-         '<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>';
-}
-function badgeFor(s){
-  if(s.mode=='ethernet') return '<span class="badge ok">Ethernet</span>';
-  if(s.mode=='connected') return s.onBackup?'<span class="badge warn">On backup</span>':'<span class="badge ok">Connected</span>';
-  if(s.mode=='hotspot' && s.linked) return '<span class="badge ok">Joined '+esc(s.ssid)+'</span>';
-  if(s.mode=='hotspot') return '<span class="badge ap">Setup hotspot</span>';
-  return '<span class="badge warn">Connecting…</span>';
-}
 function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
 
 function togglePw(){const p=$('pass');p.type=p.type=='password'?'text':'password';$('pwBtn').textContent=p.type=='password'?'Show':'Hide';}
@@ -234,20 +220,7 @@ async function post(url,data){
 async function load(){
   try{
     const s=await (await fetch('/api/status')).json(); last=s;
-    const e=s.eth||{};
-    if($('eLink')){
-    $('eLink').innerHTML=e.link?'<span class="badge ok">'+e.speed+' Mbps</span><br>'+(e.full?'Full':'Half')+' duplex'
-      :e.ok?'<span class="badge warn">No link</span>':'Not available';
-    $('eAddr').innerHTML=e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');
-    $('eMac').textContent=e.mac||'—';
-    }
-    $('mode').innerHTML=badgeFor(s);
-    $('saved').textContent=s.ssid||'none';
-    $('saved2').textContent=s.backup||'none';
-    $('rssi').innerHTML=s.linked?sigHtml(s.rssi):'—';
-    $('upt').textContent=upFor(s.uptime);
-    $('ap').textContent=s.bssid?s.bssid+' · channel '+s.channel:'—';
-    $('addr').innerHTML=addrLinks(s);
+    wuiTiles.fill('/api/status',s);
     if(joining && s.linked && s.ssid==joining && s.mode=='hotspot'){
       const m=$('msg');m.className='status success';m.style.display='block';
       m.innerHTML='Joined "'+esc(s.ssid)+'". '+
@@ -332,12 +305,12 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
 
   <div class="card">
     <div class="tiles">
-      <div class="status-item"><span>Running</span><span id="ver">…</span></div>
-      <div class="status-item"><span>Running for</span><span id="uptime">…</span></div>
-      <div class="status-item"><span>Built</span><span id="built">…</span></div>
-      <div class="status-item"><span>Board</span><span id="chip">…</span></div>
-      <div class="status-item"><span>State</span><span id="state">…</span></div>
-      <div class="status-item"><span>Free memory</span><span id="heap">…</span></div>
+      <div class="status-item" data-tile="ver"></div>
+      <div class="status-item" data-tile="uptime"></div>
+      <div class="status-item" data-tile="built"></div>
+      <div class="status-item" data-tile="chip"></div>
+      <div class="status-item" data-tile="state"></div>
+      <div class="status-item" data-tile="heap"></div>
     </div>
   </div>
 
@@ -400,14 +373,11 @@ async function load(){
 }
 function render(f){
     info=f;
-    $('ver').textContent=fwv(f.version); $('built').textContent=f.built; $('chip').textContent=f.chip;
-    $('uptime').textContent=upFor(f.uptime);
+    wuiTiles.fill('/api/fw',f);
     const kb=b=>Math.round(b/1024)+' KB';
-    if(f.heap) $('heap').textContent=kb(f.heap.free)+', low '+kb(f.heap.min);
     if(f.restarts) $('rsList').innerHTML=f.restarts.map(r=>'<div class="status-item"><span>'+
       (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+'</span><span'+
       (r.up!=null?' title="Biggest free block: '+kb(r.block)+'">ran '+upFor(r.up)+' · low '+kb(r.min):'>')+'</span></div>').join('')||'<p class="hint">None yet.</p>';
-    $('state').innerHTML=f.pendingVerify?'<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>';
     const o=f.other;
     if(o&&o.hasImage){
       $('slotCard').style.display='block';
@@ -743,6 +713,123 @@ function msg(t,ok){
   };
 })();
 
+// ---- Info tiles you can pin ----
+// A page places <div class="status-item" data-tile="key"></div> in a .tiles group and,
+// after fetching the tile's source, calls wuiTiles.fill(src, data). The label, the value
+// and a pin mark come from the list below. Tapping a tile pins or unpins it. Pinned tiles
+// show as value-only chips under the tabs on every page, in the order of the list below
+// (the pages' order; admin, this browser only); tapping a chip unpins it.
+const wuiTiles=(function(){
+  const D={}, cache={}, ST='/api/status', FW='/api/fw';
+  const E=t=>{const d=document.createElement('div');d.textContent=t==null?'':t;return d.innerHTML;};
+  const kb=b=>Math.round(b/1024)+' KB', eth=s=>s.eth||{};
+  const srcs=d=>[].concat(d.src);
+  // Keep this list in page order (tab order, then each page's tiles): the chips follow it.
+  // label: on the tile; chip: the chip's tooltip (when the label alone is unclear);
+  // html: the tile's value; bar: the chip's value (plain, no links) when it differs.
+  const def=(k,d)=>{ D[k]=d; };
+  def('eLink',{label:'Cable',chip:'Ethernet',src:ST,
+    html:s=>{const e=eth(s);return e.link?'<span class="badge ok">'+e.speed+' Mbps</span><br>'+(e.full?'Full':'Half')+' duplex':e.ok?'<span class="badge warn">No link</span>':'Not available';},
+    bar:s=>{const e=eth(s);return e.link?e.speed+' Mbps '+(e.full?'full':'half'):e.ok?'No link':'Not available';}});
+  def('eAddr',{label:'Address',chip:'Ethernet address',src:ST,
+    html:s=>{const e=eth(s);return e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');},
+    bar:s=>{const e=eth(s);return e.ip||(e.link?'Waiting for DHCP…':'—');}});
+  def('eMac',{label:'MAC',chip:'Ethernet MAC',src:ST,html:s=>E(eth(s).mac||'—')});
+  def('mode',{label:'In use',chip:'Connection',src:ST,html:s=>
+    s.mode=='ethernet'?'<span class="badge ok">Ethernet</span>':
+    s.mode=='connected'?(s.onBackup?'<span class="badge warn">On backup</span>':'<span class="badge ok">Connected</span>'):
+    s.mode=='hotspot'&&s.linked?'<span class="badge ok">Joined '+E(s.ssid)+'</span>':
+    s.mode=='hotspot'?'<span class="badge ap">Setup hotspot</span>':'<span class="badge warn">Connecting…</span>'});
+  def('saved',{label:'Main network',src:ST,html:s=>E(s.ssid||'none')});
+  def('saved2',{label:'Backup network',src:ST,html:s=>E(s.backup||'none')});
+  def('rssi',{label:'Signal',chip:'Wi-Fi signal',src:ST,html:s=>s.linked?sigHtml(s.rssi):'—',
+    bar:s=>s.linked?'<span class="dot '+(s.rssi>=-67?'ok':s.rssi>=-75?'mid':'bad')+'"></span>'+s.rssi+' dBm':'—'});
+  def('ap',{label:'Access point',src:ST,html:s=>s.bssid?E(s.bssid)+' · channel '+s.channel:'—'});
+  def('addr',{label:'Address',chip:'Wi-Fi address',src:ST,
+    html:s=>(!s.linked&&s.mode=='hotspot')?'<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>':
+      '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>',
+    bar:s=>E(s.ip)});
+  def('uptime',{label:'Running for',chip:'Up',src:[ST,FW],html:s=>upFor(s.uptime)});
+  def('ver',{label:'Running',chip:'Firmware',src:FW,html:f=>E(fwv(f.version))});
+  def('built',{label:'Built',src:FW,html:f=>E(f.built)});
+  def('chip',{label:'Board',src:FW,html:f=>E(f.chip)});
+  def('state',{label:'State',chip:'Firmware state',src:FW,html:f=>f.pendingVerify?
+    '<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>'});
+  def('heap',{label:'Free memory',src:FW,html:f=>f.heap?kb(f.heap.free)+', low '+kb(f.heap.min):'—'});
+
+  const PIN='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z"/></svg>';
+  function pins(){
+    try{
+      let p=JSON.parse(localStorage.getItem('pinTiles')||'null');
+      if(!Array.isArray(p)){ p=localStorage.getItem('pinNet')=='1'?['mode','rssi','addr','uptime','ver']:[]; localStorage.setItem('pinTiles',JSON.stringify(p)); localStorage.removeItem('pinNet'); }
+      return p;
+    }catch(e){ return []; }
+  }
+  function setPins(p){ try{ localStorage.setItem('pinTiles',JSON.stringify(p)); }catch(e){} marks(); render(); }
+  function toggle(k){ const p=pins(), i=p.indexOf(k); if(i<0) p.push(k); else p.splice(i,1); setPins(p); }
+  function marks(){
+    const p=pins();
+    document.querySelectorAll('.status-item[data-tile].tb').forEach(t=>{
+      const on=p.includes(t.dataset.tile);
+      t.classList.toggle('pinned',on);
+      t.title=on?'Tap to unpin from the top':'Tap to pin to the top of every page'; t.setAttribute('aria-pressed',on);
+    });
+  }
+  function build(){
+    document.querySelectorAll('.status-item[data-tile]:not(.tb)').forEach(t=>{
+      const d=D[t.dataset.tile]; if(!d) return;
+      t.classList.add('tb');
+      t.innerHTML='<span>'+d.label+'<span class="tpin">'+PIN+'</span></span><span class="tv">…</span>';
+      t.tabIndex=0; t.setAttribute('role','button');
+      // anywhere on the tile pins or unpins it (links in it still open)
+      t.onclick=e=>{ if(!e.target.closest('a')) toggle(t.dataset.tile); };
+      t.onkeydown=e=>{ if(e.key=='Enter'||e.key==' '){ e.preventDefault(); toggle(t.dataset.tile); } };
+    });
+    marks();
+  }
+  // The newest data among a tile's sources.
+  function latest(d){ let c=null; srcs(d).forEach(s=>{ if(cache[s]&&(!c||cache[s].t>c.t)) c=cache[s]; }); return c; }
+  function fill(src,data){
+    cache[src]={t:Date.now(),d:data};
+    build();
+    document.querySelectorAll('.status-item[data-tile].tb').forEach(t=>{
+      const d=D[t.dataset.tile];
+      if(d&&srcs(d).includes(src)){ try{ t.querySelector('.tv').innerHTML=d.html(data); }catch(e){} }
+    });
+    render();
+  }
+  // ---- the pinned strip (nav.js gives it its element) ----
+  let bar=null, timer=null, lost=false;
+  function render(){
+    if(!bar) return;
+    const order=Object.keys(D), p=pins().filter(k=>D[k]).sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+    bar.style.display=p.length?'':'none';
+    if(!p.length) return;
+    bar.innerHTML=(lost?'<span class="pchip lost"><span class="dot bad"></span>No answer</span>':'')+p.map(k=>{
+      const d=D[k], c=latest(d); let v='…';
+      if(c){ try{ v=(d.bar||d.html)(c.d); }catch(e){ v='—'; } }
+      return '<button type="button" class="pchip" data-k="'+k+'" title="'+(d.chip||d.label)+' (tap to unpin)">'+v+'</button>';
+    }).join('');
+    bar.querySelectorAll('.pchip[data-k]').forEach(b=>b.onclick=()=>toggle(b.dataset.k));
+  }
+  async function tick(){
+    const need=new Set();
+    pins().forEach(k=>{ const d=D[k]; if(!d) return; const c=latest(d); if(!c||Date.now()-c.t>2500) need.add(srcs(d)[0]); });
+    let bad=false;
+    await Promise.all([...need].map(async s=>{
+      try{ const r=await fetch(s,{cache:'no-store'}); if(!r.ok) throw 0; fill(s,await r.json()); }catch(e){ bad=true; }
+    }));
+    if(bad!==lost){ lost=bad; render(); }
+  }
+  function showBar(el){
+    bar=el; clearInterval(timer);
+    if(!el) return;
+    render(); tick(); timer=setInterval(()=>{ if(pins().length) tick(); },3000);
+  }
+  document.addEventListener('DOMContentLoaded',build);
+  return {def, fill, showBar, pins};
+})();
+
 // ---- shared cards (pages.h WEBUI_CARD_*): they talk to the page's #msg box ----
 const wui={
   $:id=>document.getElementById(id),
@@ -853,44 +940,23 @@ const char WEBUI_NAV_JS[] PROGMEM = R"rawliteral(
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
   document.body.prepend(bar);
-  let pinT=null;
   const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
   window.navSignOut=async()=>{ try{ await fetch('/api/logout',{method:'POST'}); }catch(e){} location.href='/login'; };
-  window.navPinned=()=>{ try{ return localStorage.getItem('pinNet')=='1'; }catch(e){ return false; } };
-  window.navSetPin=on=>{ try{ localStorage.setItem('pinNet',on?'1':'0'); }catch(e){} pin(); };
-  async function tick(){
-    const l=document.getElementById('pinLine'); if(!l) return;
-    try{
-      const s=await (await fetch('/api/status')).json();
-      const q=s.rssi>=-67?'ok':s.rssi>=-75?'mid':'bad';
-      l.innerHTML=s.mode=='ethernet'?`<span class="dot ok"></span><b>Ethernet</b> ${s.eth.speed} Mbps · ${esc(s.ip)}`:
-        s.mode=='hotspot'&&!s.linked?`<b>Hotspot</b> ${esc(s.hotspot)} · ${esc(s.ip)}`:
-        s.linked?`<span class="dot ${q}"></span><b>${esc(s.active||s.ssid)}</b>${s.onBackup?' (backup)':''} · ${s.rssi} dBm · ${esc(s.ip)}`:
-        '<span class="dot bad"></span>Connecting…';
-      if(s.uptime!=null) l.innerHTML+=` <span class="pinfw">· up ${upFor(s.uptime)}</span>`;
-      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(fwv(s.fw))}</span>`;
-    }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
-  }
-  function pin(){
-    const l=document.getElementById('pinLine');
-    clearInterval(pinT);
-    if(l){ const on=navPinned(); l.style.display=on?'':'none'; if(on){ if(!l.innerHTML) l.innerHTML='&nbsp;'; tick(); pinT=setInterval(tick,3000); } }
-    document.dispatchEvent(new Event('pinchange'));
-  }
   window.navPassword=()=>{ if(window.pwFromNav) pwFromNav(); else location.href='/'; };
   function draw(role,name){
     if(role=='admin'){
       bar.innerHTML='<div class="tabs">'+TABS.map(t=>`<a href="${t[0]}"${t[0]==here?' class="on"':''}>`+
         `<span class="lg">${t[1]}</span><span class="sm">${t[2]}</span></a>`).join('')+'</div>'+
         '<div class="pinline" id="pinLine" style="display:none"></div>';
+      wuiTiles.showBar(document.getElementById('pinLine'));
     } else if(role=='user'){
       // Another account: one slim bar (the DMX Deck's operator bar).
       bar.innerHTML='<div class="tabs op"><span class="opname">User: <b>'+esc(name||'')+'</b></span>'+
         '<a href="#" onclick="navPassword();return false">Password</a>'+
         '<a href="#" class="on" onclick="navSignOut();return false">Sign out</a></div>';
-    } else { bar.innerHTML=''; bar.style.display='none'; return; }
+      wuiTiles.showBar(null);
+    } else { bar.innerHTML=''; bar.style.display='none'; wuiTiles.showBar(null); return; }
     bar.style.display='';
-    pin();
   }
   let last=null, lastName=''; try{ last=localStorage.getItem('navRole'); lastName=localStorage.getItem('navName')||''; }catch(e){}
   if(last) draw(last,lastName);

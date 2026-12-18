@@ -26,6 +26,13 @@ shared code, not in one project.
   are grey (`secondary`); anything that erases or signs everyone out is red
   (`danger`) and asks for confirmation.
 - **Read-only values** are `.status-item` rows, or `.tiles` for a group of short ones.
+- **Pinnable tiles.** A tile in `.tiles` that is worth watching from other pages is
+  `<div class="status-item" data-tile="key"></div>`, defined once in /webui.js
+  (`wuiTiles`: label, source, how its value shows) and filled with
+  `wuiTiles.fill(src, data)`. Tapping anywhere on the tile (except a link) pins or
+  unpins it. Pinned tiles show as value-only chips under the tabs on every page, in the
+  pages' order, so each chip keeps its place (admin, this browser only); tapping a chip unpins it. The
+  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Wi-Fi address").
 - **Messages** float at the bottom of the screen (`msg()` in /webui.js, using the
   page's `#msg` box): green for done (goes after 4 s), red for a problem (stays until
   tapped). The page never scrolls or jumps to show one; pages don't define their own
