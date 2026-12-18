@@ -78,6 +78,15 @@ shared code, not in one project.
 - A backup network is tried when the main one can't be joined within 30 s or is
   lost for 30 s, before the setup hotspot. While on the backup, the device checks for
   the main network every 2 minutes and goes back when it's in range.
+- **Fixed IP address** (Network > IP address) is kept per Wi-Fi network, by name, and
+  for Ethernet, so a device moved to another site still gets an automatic address
+  there. Before one is saved for the connection in use, the device asks the network
+  (ARP) whether anything already answers on it and refuses if so. After connecting
+  with a fixed address it checks the gateway answers within 8 s; if not, it uses an
+  automatic address until it restarts or the address is saved again, and the page
+  says so. The recovery button's 10-second hold also puts every connection back to
+  automatic. A restore applies fixed addresses from the next join, so nothing moves
+  half-way through.
 - Signing out all devices also closes their open pages and connections
   (`appSignedOut`), so everything has to sign in again.
 

@@ -189,6 +189,27 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
   </div>
   </div>
 
+  <div class="card" id="ipCard">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">IP address</h2>
+    <div class="status warn-box" id="ipWarn" style="display:none"></div>
+    <div class="form-group">
+      <label for="ipFor">For</label>
+      <select id="ipFor"></select>
+    </div>
+    <div class="form-group">
+      <label for="ipMode">Address</label>
+      <select id="ipMode"><option value="auto">Automatic (from the router)</option><option value="fixed">Fixed</option></select>
+    </div>
+    <div id="ipFields" class="ip-fields" style="display:none">
+      <div class="form-group"><label for="ipA">Address</label><input type="text" id="ipA" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50"></div>
+      <div class="form-group"><label for="ipG">Gateway</label><input type="text" id="ipG" inputmode="decimal" autocomplete="off" placeholder="192.168.1.1"></div>
+      <div class="form-group"><label for="ipM">Subnet mask</label><input type="text" id="ipM" inputmode="decimal" autocomplete="off" placeholder="255.255.255.0"></div>
+      <div class="form-group"><label for="ipD">DNS server</label><input type="text" id="ipD" inputmode="decimal" autocomplete="off" placeholder="Optional"></div>
+    </div>
+    <p class="hint" id="ipHint">Use an address outside the range the router hands out (a reservation on the router is better, if you can make one). The device checks nothing else is using it before saving, and goes back to an automatic address if the gateway doesn't answer.</p>
+    <button class="touch-button" id="ipSave" data-dirty="own" onclick="saveIp()" disabled>Save address</button>
+  </div>
+
   <div class="card-cols">
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Device name</h2>
@@ -296,6 +317,59 @@ async function forget(){
   const r=await post('/api/forget',{});
   msg(!r.ok?r.text:b?'Forgotten. '+b+' is now the main network.':'Forgotten. Connect to the )rawliteral" APP_HOTSPOT_PREFIX R"rawliteral(… hotspot to set it up again.',r.ok);
 }
+// ---- IP address: one connection at a time (main network, backup, Ethernet) ----
+let ipCfg=null, ipBase='';
+const ipVals=()=>[$('ipFor').value,$('ipMode').value,$('ipA').value.trim(),$('ipG').value.trim(),$('ipM').value.trim(),$('ipD').value.trim()].join('|');
+function ipDirty(){ $('ipSave').disabled=ipVals()==ipBase; }
+function ipShowFields(){ $('ipFields').style.display=$('ipMode').value=='fixed'?'':'none'; }
+function ipPick(){   // fill the fields for the chosen connection (its saved address, or what it has now)
+  const k=$('ipFor').value, c=ipCfg[k]||{}, f=c.fixed||{}, cur=ipCfg.cur.via==k?ipCfg.cur:{};
+  $('ipMode').value=f.ip?'fixed':'auto';
+  $('ipA').value=f.ip||cur.ip||''; $('ipG').value=f.gw||cur.gw||''; $('ipM').value=f.mask||cur.mask||'255.255.255.0';
+  $('ipD').value=f.ip?(f.dns||''):(cur.dns&&cur.dns!=cur.gw&&cur.dns!='0.0.0.0'?cur.dns:'');
+  ipShowFields(); ipBase=ipVals(); ipDirty();
+}
+async function ipLoad(first){
+  try{
+    const c=await (await fetch('/api/ip')).json();
+    const w=$('ipWarn'); w.textContent=c.warn; w.style.display=c.warn?'':'none';
+    if(!first) return;   // fill once
+    ipCfg=c;
+    const o=[];
+    if(c.main.ssid) o.push(['main','Wi-Fi: '+c.main.ssid]);
+    if(c.backup) o.push(['backup','Wi-Fi backup: '+c.backup.ssid]);
+    if(c.eth) o.push(['eth','Ethernet']);
+    if(!o.length){ $('ipCard').style.display='none'; return; }
+    $('ipFor').innerHTML=o.map(x=>'<option value="'+x[0]+'">'+esc(x[1])+'</option>').join('');
+    $('ipFor').value=o.some(x=>x[0]==c.cur.via)?c.cur.via:o[0][0];
+    ipPick();
+  }catch(e){}
+}
+$('ipFor').addEventListener('change',ipPick);
+$('ipMode').addEventListener('change',()=>{ ipShowFields(); ipDirty(); });
+['ipA','ipG','ipM','ipD'].forEach(id=>$(id).addEventListener('input',ipDirty));
+const ipOk=v=>/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v);
+async function saveIp(){
+  const k=$('ipFor').value, fixed=$('ipMode').value=='fixed', a=$('ipA').value.trim();
+  const d={ip:fixed?a:'',gw:$('ipG').value.trim(),mask:$('ipM').value.trim(),dns:$('ipD').value.trim()};
+  if(k=='eth') d.eth='1'; else d.ssid=ipCfg[k].ssid;
+  if(fixed){
+    for(const [v,n] of [[d.ip,'address'],[d.gw,'gateway'],[d.mask,'subnet mask']]) if(!ipOk(v)){ msg('Enter the '+n+' as four numbers, like 192.168.1.50.',false); return; }
+    if(d.dns&&!ipOk(d.dns)){ msg('Enter the DNS server as four numbers, or leave it blank.',false); return; }
+  }
+  $('ipSave').disabled=true; $('ipSave').textContent='Checking…';
+  const r=await post('/api/ip',d);
+  $('ipSave').textContent='Save address';
+  if(!r.ok){ msg(r.text,false); ipDirty(); return; }
+  ipCfg[k].fixed=fixed?{ip:d.ip,gw:d.gw,mask:d.mask,dns:d.dns}:{ip:''};
+  ipBase=ipVals(); ipDirty();
+  const moving=ipCfg.cur.via==k && (fixed?d.ip:'')!=location.hostname && /^[0-9.]+$/.test(location.hostname);
+  if(moving&&fixed){ msg('Saved. Moving to http://'+d.ip+'/ …',true); setTimeout(()=>{location.href='http://'+d.ip+'/';},4000); }
+  else if(ipCfg.cur.via==k) msg(fixed?'Saved. The device is now at '+d.ip+'.':'Saved. The device gets its address from the router again. Find it at http://'+(last?last.host:'')+'.local/',true);
+  else msg('Saved. It\'s used the next time the device connects that way.',true);
+}
+ipLoad(true); setInterval(()=>{ if(!document.hidden) ipLoad(false); },5000);
+
 load(); setInterval(load,2000);
 </script></body></html>)rawliteral";
 
@@ -995,6 +1069,10 @@ async function restoreBackup(f,ui){
     }
     note('Restoring settings…');
     let r=await post('/api/settings/ui',{accent:b.accent||''}); if(!r.ok) throw r.text;
+    if(b.ip){   // fixed addresses: used from the next join (nothing moves mid-restore)
+      if(b.secrets) await post('/api/ip',{reset:'1'});
+      for(const x of b.ip) await post('/api/ip',{ssid:x.ssid||'',eth:x.eth?'1':'0',ip:x.ip,gw:x.gw,mask:x.mask,dns:x.dns||'',check:'0',now:'0'});
+    }
     await (async(b,post,note)=>{ )rawliteral" WEBUI_RESTORE_APP_JS R"rawliteral( })(b,post,note);
     if(b.secrets){
       const r=await post('/api/restore/secrets',{admin:b.secrets.admin,host:b.host,ssid:b.secrets.ssid,pass:b.secrets.pass,ssid2:b.secrets.ssid2||'',pass2:b.secrets.pass2||''});
