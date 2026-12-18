@@ -24,6 +24,12 @@
 //    30 s, or is lost for 30 s, the backup is tried before the hotspot. While
 //    on the backup, the device looks for the main network every 2 minutes and
 //    goes back to it once it's in range.
+//  - Fixed IP address (optional), per Wi-Fi network (by name) and for Ethernet.
+//    Before one is saved for the connection in use, the device asks the network
+//    (ARP) whether anything already answers on it and refuses if so. After
+//    connecting with a fixed address it checks the gateway answers; if it
+//    doesn't within 8 s, the device uses an automatic address until it restarts
+//    or the setting is saved again, and the Network page says so.
 //  - Strongest access point: when several APs share the network name, join
 //    the strongest. While connected, if the signal is below "Good", scan
 //    every minute and move to an AP that is clearly stronger (roaming; the
@@ -37,6 +43,9 @@
 #include <Preferences.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
+#include <esp_netif.h>
+#include <esp_netif_net_stack.h>
+#include <lwip/etharp.h>
 
 namespace net {
 
@@ -77,6 +86,19 @@ static bool        s_wifiStarted = false;// the station (or hotspot) has been st
 static volatile bool s_pendingConnect = false, s_pendingForget = false, s_pendingHost = false;
 static volatile bool s_pendingBackup = false, s_pendingForgetBackup = false;
 static String        s_newSsid, s_newPass, s_newHost, s_newSsid2, s_newPass2;
+
+// Fixed addresses: two Wi-Fi networks (the main and the backup, by name) and Ethernet.
+// Addresses are as IPAddress casts them (network byte order); ip 0 = automatic.
+struct Fixed { char ssid[33]; uint32_t ip, gw, mask, dns; };
+static Fixed       s_fw[2], s_fe;
+static bool        s_offWifi = false, s_offEth = false;   // gateway didn't answer: automatic until restart / save
+static Fixed       s_ethSet = {};               // what Ethernet was last set to (all 0 = automatic)
+static bool        s_staFixed = false;          // the station was last set to a fixed address
+static String      s_ipWarn;
+static volatile bool s_pendingIp = false;       // a fixed address changed: apply it
+static volatile bool s_pendingRejoin = false;   // ... and rejoin Wi-Fi with it
+static struct { bool on, eth; uint32_t gw, next; uint8_t tries; } s_gwc = {};   // gateway check
+static constexpr uint8_t GW_TRIES = 8;          // one ARP request a second
 
 static bool hasBackup() { return s_ssid.length() && s_ssid2.length(); }
 static const String &curSsid() { return s_active && s_ssid2.length() ? s_ssid2 : s_ssid; }
@@ -144,12 +166,73 @@ static void stopHotspot() {
   logf("hotspot down");
 }
 
+static const Fixed *fixedFor(const String &ssid) {
+  if (ssid.isEmpty()) return nullptr;
+  for (const Fixed &f : s_fw) if (f.ip && ssid == f.ssid) return &f;
+  return nullptr;
+}
+
+// ---- ARP: who answers on an address (works whatever the other device blocks) ----
+struct ArpJob { struct netif *n; ip4_addr_t a; bool ask, found; uint8_t mac[6]; };
+static esp_err_t arpRun(void *c) {
+  ArpJob *j = (ArpJob *)c;
+  if (j->ask) { etharp_request(j->n, &j->a); return ESP_OK; }
+  struct eth_addr *ea = nullptr; const ip4_addr_t *ia = nullptr;
+  j->found = etharp_find_addr(j->n, &j->a, &ea, &ia) >= 0;
+  if (j->found && ea) memcpy(j->mac, ea->addr, 6);
+  return ESP_OK;
+}
+static struct netif *lwipOf(bool ethIf) {
+  esp_netif_t *e = ethIf ? (esp_netif_t *)eth::netif() : WiFi.STA.netif();
+  return e ? (struct netif *)esp_netif_get_netif_impl(e) : nullptr;
+}
+static void arpAsk(bool ethIf, uint32_t ip) {
+  ArpJob j = {}; j.n = lwipOf(ethIf); j.a.addr = ip; j.ask = true;
+  if (j.n) esp_netif_tcpip_exec(arpRun, &j);
+}
+static bool arpHas(bool ethIf, uint32_t ip, String *mac = nullptr) {
+  ArpJob j = {}; j.n = lwipOf(ethIf); j.a.addr = ip;
+  if (!j.n || esp_netif_tcpip_exec(arpRun, &j) != ESP_OK || !j.found) return false;
+  if (mac) { char b[18]; snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", j.mac[0], j.mac[1], j.mac[2], j.mac[3], j.mac[4], j.mac[5]); *mac = b; }
+  return true;
+}
+
+static String ipStr(uint32_t a) { return a ? IPAddress(a).toString() : String(); }
+
+// Before joining: the current network's fixed address, or automatic.
+static void applyStaIp() {
+  const Fixed *f = s_offWifi ? nullptr : fixedFor(curSsid());
+  if (f) {
+    WiFi.config(IPAddress(f->ip), IPAddress(f->gw), IPAddress(f->mask), IPAddress(f->dns ? f->dns : f->gw));
+    s_staFixed = true;
+    logf("fixed address %s on \"%s\"", ipStr(f->ip).c_str(), curSsid().c_str());
+  } else if (s_staFixed) {
+    WiFi.config(IPAddress((uint32_t)0), IPAddress((uint32_t)0), IPAddress((uint32_t)0));
+    s_staFixed = false;
+  }
+}
+static void applyEthIp() {
+  Fixed want = {};
+  if (s_fe.ip && !s_offEth) { want = s_fe; if (!want.dns) want.dns = want.gw; }
+  if (!memcmp(&want, &s_ethSet, sizeof(Fixed))) return;   // unchanged: don't drop the address
+  s_ethSet = want;
+  eth::config(want.ip, want.gw, want.mask, want.dns);
+}
+// Just connected: with a fixed address, check the gateway answers.
+static void startGatewayCheck(bool ethIf) {
+  s_gwc = {};
+  const Fixed *f = ethIf ? (s_fe.ip ? &s_fe : nullptr) : (s_staFixed ? fixedFor(curSsid()) : nullptr);
+  if (!f || (ethIf ? s_offEth : s_offWifi)) return;
+  s_gwc.on = true; s_gwc.eth = ethIf; s_gwc.gw = f->gw; s_gwc.next = millis();
+}
+
 static void startStation() {
   s_wifiStarted = true;
   WiFi.setAutoReconnect(true);
   WiFi.setHostname(s_host.c_str());
   if (!s_hotspotUp) WiFi.mode(WIFI_STA);
   WiFi.disconnect(false, false);
+  applyStaIp();
   // Scan every channel and join the strongest access point with this name
   // (the default joins the first one found, which may be a distant one).
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
@@ -172,6 +255,10 @@ void begin() {
   s_ssid2 = prefs.getString("ssid2", "");
   s_pass2 = prefs.getString("pass2", "");
   s_host = prefs.getString("host", DEFAULT_HOSTNAME);
+  memset(s_fw, 0, sizeof(s_fw)); memset(&s_fe, 0, sizeof(s_fe));
+  if (prefs.getBytesLength("ipw0") == sizeof(Fixed)) prefs.getBytes("ipw0", &s_fw[0], sizeof(Fixed));
+  if (prefs.getBytesLength("ipw1") == sizeof(Fixed)) prefs.getBytes("ipw1", &s_fw[1], sizeof(Fixed));
+  if (prefs.getBytesLength("ipe") == sizeof(Fixed)) prefs.getBytes("ipe", &s_fe, sizeof(Fixed));
 
   WiFi.persistent(false);          // we keep credentials in our own prefs
   // No Wi-Fi power saving: in modem-sleep the radio only wakes every few
@@ -182,6 +269,7 @@ void begin() {
   WiFi.setHostname(s_host.c_str());
 
   eth::begin(s_host.c_str());
+  applyEthIp();
   s_mode = Mode::Connecting;
   s_stateSince = millis();
   if (!eth::started()) {                 // no Ethernet chip: straight to Wi-Fi
@@ -209,6 +297,7 @@ static void enterEthernet(uint32_t now) {
   }
   logf("using Ethernet: http://%s/ (http://%s.local/)", eth::ip().toString().c_str(), s_host.c_str());
   startMdns();
+  startGatewayCheck(true);
 }
 
 // Ethernet gone: fall back to Wi-Fi (or the hotspot).
@@ -219,6 +308,17 @@ static void leaveEthernet(uint32_t now) {
 }
 
 static void applyPending() {
+  if (s_pendingIp) {
+    s_pendingIp = false;
+    const bool rejoin = s_pendingRejoin; s_pendingRejoin = false;
+    s_offWifi = s_offEth = false; s_ipWarn = ""; s_gwc = {};
+    applyEthIp();
+    if (s_mode == Mode::Ethernet) startGatewayCheck(true);
+    else if (rejoin && s_mode == Mode::Connected) {   // rejoin so the new address takes effect
+      startStation();
+      s_mode = Mode::Connecting; s_stateSince = millis();
+    }
+  }
   if (s_pendingHost) {
     s_pendingHost = false;
     s_host = s_newHost;
@@ -335,6 +435,25 @@ static void roamCheck(uint32_t now) {
   s_roamScan = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
 }
 
+// One step of the gateway check: ask once a second; no answer in GW_TRIES -> automatic.
+static void gatewayCheck(uint32_t now) {
+  const bool up = s_gwc.eth ? s_mode == Mode::Ethernet : (s_mode == Mode::Connected && WiFi.status() == WL_CONNECTED);
+  if (!up) { s_gwc = {}; return; }
+  if (s_gwc.tries && arpHas(s_gwc.eth, s_gwc.gw)) {
+    logf("gateway %s answers", ipStr(s_gwc.gw).c_str());
+    s_gwc = {}; return;
+  }
+  if (s_gwc.tries < GW_TRIES) { arpAsk(s_gwc.eth, s_gwc.gw); s_gwc.tries++; s_gwc.next = now + 1000; return; }
+  const String ip = s_gwc.eth ? ipStr(s_fe.ip) : WiFi.localIP().toString();
+  s_ipWarn = "The gateway (" + ipStr(s_gwc.gw) + ") didn't answer from the fixed address " + ip +
+             ", so the device is using an automatic address until it restarts or the address is saved again.";
+  logf("gateway %s didn't answer from fixed address %s: using an automatic address", ipStr(s_gwc.gw).c_str(), ip.c_str());
+  const bool wasEth = s_gwc.eth;
+  s_gwc = {};
+  if (wasEth) { s_offEth = true; applyEthIp(); }
+  else { s_offWifi = true; startStation(); s_mode = Mode::Connecting; s_stateSince = now; }
+}
+
 void loop() {
   applyPending();
   const uint32_t now = millis();
@@ -343,6 +462,8 @@ void loop() {
   const bool ethUp = eth::hasIp();
   if (ethUp && s_mode != Mode::Ethernet) { enterEthernet(now); return; }
   if (!ethUp && s_mode == Mode::Ethernet) { leaveEthernet(now); return; }
+
+  if (s_gwc.on && (int32_t)(now - s_gwc.next) >= 0) gatewayCheck(now);
 
   switch (s_mode) {
     case Mode::Ethernet:
@@ -371,6 +492,7 @@ void loop() {
         s_nextRoam = now + ROAM_FIRST_MS;
         s_nextMainCheck = now + MAIN_CHECK_MS;
         startMdns();
+        startGatewayCheck(false);
       } else if (now - s_stateSince > CONNECT_TIMEOUT_MS) {
         logf("could not join \"%s\" within %lus", curSsid().c_str(), CONNECT_TIMEOUT_MS / 1000);
         if (hasBackup() && !s_triedOther) {      // try the other network before the hotspot
@@ -430,6 +552,7 @@ void loop() {
           s_nextRoam = now + ROAM_FIRST_MS;
           s_nextMainCheck = now + MAIN_CHECK_MS;
           startMdns();
+          startGatewayCheck(false);
         }
       } else if (s_closeAt) {
         s_closeAt = 0;   // lost the network again before closing; keep the hotspot
@@ -557,5 +680,110 @@ String scanJson() {
   WiFi.scanDelete();
   return out;
 }
+
+// ---- fixed addresses ----------------------------------------------------------------
+
+static String fixedJson(const Fixed *f) {
+  if (!f || !f->ip) return "{\"ip\":\"\"}";
+  return "{\"ip\":\"" + ipStr(f->ip) + "\",\"gw\":\"" + ipStr(f->gw) + "\",\"mask\":\"" + ipStr(f->mask) +
+         "\",\"dns\":\"" + ipStr(f->dns) + "\"}";
+}
+
+String ipJson() {
+  String j = "{\"main\":{\"ssid\":\"" + jsonEscape(s_ssid) + "\",\"fixed\":" + fixedJson(fixedFor(s_ssid)) + "}";
+  if (s_ssid2.length()) j += ",\"backup\":{\"ssid\":\"" + jsonEscape(s_ssid2) + "\",\"fixed\":" + fixedJson(fixedFor(s_ssid2)) + "}";
+  if (eth::started()) j += ",\"eth\":{\"fixed\":" + fixedJson(&s_fe) + "}";
+  // what the connection in use has now
+  String via; IPAddress ip, gw, mask, dns;
+  if (s_mode == Mode::Ethernet) { via = "eth"; ip = eth::ip(); gw = eth::gateway(); mask = eth::subnet(); dns = eth::dns(); }
+  else if (WiFi.status() == WL_CONNECTED) {
+    via = s_active ? "backup" : "main";
+    ip = WiFi.localIP(); gw = WiFi.gatewayIP(); mask = WiFi.subnetMask(); dns = WiFi.dnsIP();
+  }
+  j += ",\"cur\":{\"via\":\"" + via + "\"";
+  if (via.length()) j += ",\"ip\":\"" + ip.toString() + "\",\"gw\":\"" + gw.toString() + "\",\"mask\":\"" + mask.toString() + "\",\"dns\":\"" + dns.toString() + "\"";
+  j += "},\"warn\":\"" + jsonEscape(s_ipWarn) + "\"}";
+  return j;
+}
+
+String ipBackupJson() {
+  String j = "[";
+  for (const Fixed &f : s_fw) {
+    if (!f.ip || (String(f.ssid) != s_ssid && String(f.ssid) != s_ssid2)) continue;
+    if (j.length() > 1) j += ',';
+    String o = fixedJson(&f); o.remove(0, 1);
+    j += "{\"ssid\":\"" + jsonEscape(f.ssid) + "\"," + o;
+  }
+  if (s_fe.ip) { if (j.length() > 1) j += ','; String o = fixedJson(&s_fe); o.remove(0, 1); j += "{\"eth\":1," + o; }
+  return j + "]";
+}
+
+static bool parseIp(const String &s, uint32_t &out) {
+  IPAddress a; String t = s; t.trim();
+  if (t.isEmpty()) { out = 0; return true; }
+  if (!a.fromString(t) || a.type() != IPv4) return false;
+  out = (uint32_t)a; return true;
+}
+
+String setFixedIp(const String &ssid, bool ethIf, const String &ipS, const String &gwS,
+                  const String &maskS, const String &dnsS, bool check, bool now) {
+  Fixed nf = {};
+  if (!ethIf) {
+    if (ssid.isEmpty() || ssid.length() > 32) return "Pick a saved network.";
+    strlcpy(nf.ssid, ssid.c_str(), sizeof(nf.ssid));
+  }
+  if (!parseIp(ipS, nf.ip)) return "The address isn't valid (like 192.168.1.50).";
+  if (nf.ip) {
+    if (!parseIp(gwS, nf.gw) || !nf.gw) return "Enter the gateway (the router's address, like 192.168.1.1).";
+    if (!parseIp(maskS, nf.mask) || !nf.mask) return "Enter the subnet mask (usually 255.255.255.0).";
+    if (!parseIp(dnsS, nf.dns)) return "The DNS server isn't valid. Leave it blank to use the gateway.";
+    const uint32_t m = ntohl(nf.mask);
+    if (m == 0xFFFFFFFF || (m & (~m >> 1))) return "The subnet mask isn't valid (usually 255.255.255.0).";
+    if ((nf.ip & nf.mask) != (nf.gw & nf.mask)) return "The gateway must be on the same network as the address (check the subnet mask).";
+    const uint32_t host = ntohl(nf.ip) & ~m;
+    if (host == 0 || host == (~m)) return "That address is reserved on its network; pick another.";
+    if (nf.ip == nf.gw) return "The address can't be the gateway's.";
+  }
+  // Something else on that address? Only when that connection is in use.
+  const bool inUse = ethIf ? s_mode == Mode::Ethernet
+                           : (WiFi.status() == WL_CONNECTED && ssid == curSsid() && s_mode != Mode::Ethernet);
+  const uint32_t mine = ethIf ? (uint32_t)eth::ip() : (uint32_t)WiFi.localIP();
+  if (check && nf.ip && inUse && nf.ip != mine) {
+    String mac;
+    for (int i = 0; i < 3 && mac.isEmpty(); i++) {
+      arpAsk(ethIf, nf.ip);
+      for (int k = 0; k < 5 && !arpHas(ethIf, nf.ip, &mac); k++) delay(100);
+    }
+    if (mac.length()) return "Something else answers on " + ipStr(nf.ip) + " (" + mac + "). Pick another address.";
+  }
+  if (ethIf) {
+    s_fe = nf; prefs.putBytes("ipe", &s_fe, sizeof(Fixed));
+  } else {
+    // Its own slot, else one not used by the main or backup network.
+    int slot = -1;
+    for (int i = 0; i < 2 && slot < 0; i++) if (ssid == s_fw[i].ssid) slot = i;
+    for (int i = 0; i < 2 && slot < 0; i++) if (!s_fw[i].ip || (String(s_fw[i].ssid) != s_ssid && String(s_fw[i].ssid) != s_ssid2)) slot = i;
+    if (slot < 0) return "Save that network first.";
+    if (!nf.ip) memset(&nf, 0, sizeof(nf));
+    s_fw[slot] = nf;
+    prefs.putBytes(slot ? "ipw1" : "ipw0", &s_fw[slot], sizeof(Fixed));
+  }
+  logf("%s: %s", ethIf ? "Ethernet" : ssid.c_str(), nf.ip ? ("fixed address " + ipStr(nf.ip) + " saved").c_str() : "automatic address");
+  // Ethernet's setting applies at once; Wi-Fi's at the next join, or now (rejoining)
+  // if that network is in use or the device fell back to an automatic address.
+  if (!now) return "";
+  if (!ethIf && (inUse || s_offWifi)) s_pendingRejoin = true;
+  s_pendingIp = true;
+  return "";
+}
+
+void clearFixedIps() {
+  memset(s_fw, 0, sizeof(s_fw)); memset(&s_fe, 0, sizeof(s_fe));
+  prefs.remove("ipw0"); prefs.remove("ipw1"); prefs.remove("ipe");
+  s_pendingRejoin = s_staFixed; s_pendingIp = true;
+  logf("fixed addresses cleared: automatic everywhere");
+}
+
+String ipWarning() { return s_ipWarn; }
 
 }  // namespace net
