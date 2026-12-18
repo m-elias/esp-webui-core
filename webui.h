@@ -56,6 +56,11 @@ void appStatus(String &json);                     // add fields to /api/status: 
 void appMe(String &json, const auth::Who &who);   // add fields to /api/me
 void appBackup(String &json, bool secrets);       // add the project's part to the backup file
 void appSignedOut(int user);                      // sign-out: close live connections (-1 = everyone)
+// A firmware upload started (true) or failed / was refused part-way (false); a finished
+// one restarts the device. Runs on the web server's task: set a flag, don't draw here.
+// Writing flash stalls PSRAM, so a screen fed from PSRAM (RGB panels) can scramble
+// while an upload runs: blank it on true, bring it back on false.
+void appUpdating(bool on);
 const AppIcons *appIcons();                       // the project's icons (default: none)
 
 }  // namespace webui

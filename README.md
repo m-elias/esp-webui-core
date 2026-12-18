@@ -81,6 +81,7 @@ class="status"></div>`. A Settings page places the shared cards:
 `appStatus(json)` extra `/api/status` fields, `appMe(json, who)` extra `/api/me`
 fields, `appBackup(json, secrets)` the project's part of the backup,
 `appSignedOut(user)` close open live connections on a sign-out.
+`appUpdating(on)` a firmware upload started or failed part-way (blank a PSRAM-fed screen while it runs).
 
 **Icons** (optional): define `webui::appIcons()` returning the project's PNGs
 (`tab32`, `tab48`, `home180`, `home192`, `home512`; leave any out). Without them
