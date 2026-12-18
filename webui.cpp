@@ -18,6 +18,7 @@ namespace webui {
 static AsyncWebServer s_server(80);
 static bool s_started = false;
 static String s_uploadError;
+static bool s_updating = false;     // appUpdating(true) was called for this upload
 static bool s_uploadDone = false;
 static volatile uint32_t s_factoryResetAt = 0;
 static Preferences s_ui;     // "ui": accent colour
@@ -35,6 +36,7 @@ __attribute__((weak)) void appStatus(String &) {}
 __attribute__((weak)) void appMe(String &, const auth::Who &) {}
 __attribute__((weak)) void appBackup(String &, bool) {}
 __attribute__((weak)) void appSignedOut(int) {}
+__attribute__((weak)) void appUpdating(bool) {}
 
 // ---- helpers ----------------------------------------------------------------------
 
@@ -337,6 +339,7 @@ static void addFirmwareRoutes() {
         s_uploadError = auth::roleOf(r) == auth::Role::Admin
             ? ota::uploadStart(filename, r->contentLength())
             : String("Admin sign-in needed.");
+        if (s_uploadError.isEmpty()) { s_updating = true; appUpdating(true); }
       }
       if (s_uploadError.length()) return;            // ignore the rest of a rejected file
       if (len) s_uploadError = ota::uploadChunk(data, len, index);
@@ -344,7 +347,10 @@ static void addFirmwareRoutes() {
         s_uploadError = ota::uploadFinish();
         s_uploadDone = s_uploadError.isEmpty();
       }
-      if (s_uploadError.length()) ota::uploadAbort();
+      if (s_uploadError.length()) {
+        ota::uploadAbort();
+        if (s_updating) { s_updating = false; appUpdating(false); }
+      }
     });
   s_server.on("/api/backup", HTTP_GET, [](AsyncWebServerRequest *r) {
     const bool secrets = r->hasParam("secrets") && r->getParam("secrets")->value() == "1";
