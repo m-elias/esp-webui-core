@@ -606,7 +606,7 @@ const char WEBUI_LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawli
     <div class="form-group">
       <label for="pw">Password</label>
       <input type="password" id="pw" maxlength="64" autocomplete="current-password">
-      <p class="hint" id="pwHint">Admin password.</p>
+      <p class="hint" id="pwHint">)rawliteral" WEBUI_SIGNIN_HINT R"rawliteral(</p>
     </div>
     <button class="touch-button" id="go" onclick="login()">Sign in</button>
   </div>
@@ -646,9 +646,10 @@ const next=(q.get('next')||'/').startsWith('/')?(q.get('next')||'/'):'/';
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 function who(){ return $('whoG').style.display=='none'?'admin':$('who').value; }
 function hint(){
-  $('pwHint').textContent=who()=='admin'?'Admin password.':')rawliteral" WEBUI_ACCOUNT_FORGOT R"rawliteral(';
+  $('pwHint').textContent=who()=='admin'?')rawliteral" WEBUI_SIGNIN_HINT R"rawliteral(':')rawliteral" WEBUI_ACCOUNT_FORGOT R"rawliteral(';
 }
 async function names(){
+  if()rawliteral" WEBUI_STR(WEBUI_SIGNIN_BY_PASSWORD) R"rawliteral() return;   // password alone picks the account
   try{
     const n=await (await fetch('/api/login/names')).json();
     if(!n.length) return;
