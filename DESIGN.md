@@ -7,9 +7,16 @@ shared code, not in one project.
 ## Layout
 
 - **Phone first.** Check every page at 390 px wide as well as on a desktop.
-- **Cards.** Everything sits in a `.card` with a `WEBUI_H2` title. Cards that belong
-  together go in `.card-cols` (side by side when there's room, stacked on phones);
-  a column of short cards beside a tall one goes in `.col`.
+- **Cards.** Everything sits in a `.card` with a `WEBUI_H2` title.
+- **No blank space.** A page's cards go in one `.cards` flow: they fill as many columns
+  as fit (one on phones), each straight under the one before, so cards of different
+  heights leave no gaps. Columns are at least 400 px wide: one on phones, two on
+  laptops and tablets, three on screens 1400 px and wider. Use `.card-cols` (a row whose cards are stretched to the same
+  height) only for a pair that is read side by side, like the main and backup networks.
+- **Short cards.** A card is about a phone screen tall at most. A list of things the
+  user adds (unmute times, ...) is one card per item, not one tall card, with the
+  "Add ..." button in the card that introduces the list. Generated cards join the
+  flow from a `display:contents` container.
 - **Buttons.** A lone button sits centred under the card's content, sized to its
   label. Two buttons share a `.btn-row` only when both labels are short (about 14
   characters or less, e.g. "Save colour" / "Default"); otherwise each gets its own
@@ -31,8 +38,10 @@ shared code, not in one project.
 
 - **Save per part.** Each part that can be changed on its own (a card, or an item in
   a list) has its own Save button beside it (in a list: Save and Remove together).
-  The Save button is only enabled when there's something to save, and a "Not saved"
-  badge (or "New, not saved") shows just below that Save button until it is. Saving one part never
+  A "Not saved" badge (or "New, not saved") shows just below that Save button until
+  it is. This is automatic (/webui.js) for every card whose button starts with
+  "Save"; a page that tracks it itself (lists of items, a Save button that is only
+  enabled when there's something to save) marks its buttons `data-dirty="own"`. Saving one part never
   saves or throws away unsaved changes in another.
 - **Pick-and-go settings save themselves.** A single choice such as a drop-down
   (time zone) saves when it's picked, with a "Saved when you pick it." hint.
@@ -78,6 +87,11 @@ shared code, not in one project.
   icon" goes back to the project's own (or to none).
 - A project that shouldn't be added to home screens sets `WEBUI_HOMESCREEN 0`: pages
   then link only the tab icon.
+
+## Versions
+
+- Firmware versions show as `v0.3.27` everywhere (`fwv()` in /webui.js adds the `v`
+  if the build didn't), and builds are named the same way.
 
 ## Wording
 

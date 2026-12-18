@@ -5,6 +5,7 @@
 #include "net.h"
 #include "eth.h"
 #include "ota.h"
+#include "restarts.h"
 #include "auth.h"
 #include "accounts.h"
 #include "styles.h"
@@ -18,6 +19,7 @@ namespace webui {
 static AsyncWebServer s_server(80);
 static bool s_started = false;
 static String s_uploadError;
+static bool s_updating = false;     // appUpdating(true) was called for this upload
 static bool s_uploadDone = false;
 static volatile uint32_t s_factoryResetAt = 0;
 static Preferences s_ui;     // "ui": accent colour
@@ -36,6 +38,7 @@ __attribute__((weak)) void appMe(String &, const auth::Who &) {}
 __attribute__((weak)) void appBackup(String &, bool) {}
 __attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
+__attribute__((weak)) void appUpdating(bool) {}
 
 // ---- helpers ----------------------------------------------------------------------
 
@@ -105,6 +108,7 @@ void factoryReset() {
     if (p.begin(ns, false)) { p.clear(); p.end(); }
   }
   Serial.printf("[%7.1fs] webui: FACTORY RESET: all settings erased, restarting\r\n", millis() / 1000.0);
+  restarts::because("Factory reset");
   Serial.flush();
   delay(200);
   appBeforeRestart();
@@ -112,6 +116,7 @@ void factoryReset() {
 }
 
 void loop() {
+  restarts::loop();
   net::loop();
   ota::loop(s_started);
   auth::loop();
@@ -296,6 +301,7 @@ static void addAuthRoutes() {
   });
   s_server.on("/api/restart", HTTP_POST, [](AsyncWebServerRequest *r) {
     r->send(200, "text/plain", "ok");
+    restarts::because("Restart button");
     ota::scheduleRestart(800);
   });
 }
@@ -330,7 +336,7 @@ static void addFirmwareRoutes() {
     [](AsyncWebServerRequest *r) {
       if (s_uploadError.length()) r->send(400, "text/plain", s_uploadError);
       else if (!s_uploadDone) r->send(400, "text/plain", "No firmware file received.");
-      else { r->send(200, "text/plain", "ok"); ota::scheduleRestart(); }
+      else { r->send(200, "text/plain", "ok"); restarts::because("Update"); ota::scheduleRestart(); }
     },
     [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
       if (index == 0) {
@@ -339,6 +345,7 @@ static void addFirmwareRoutes() {
         s_uploadError = auth::roleOf(r) == auth::Role::Admin
             ? ota::uploadStart(filename, r->contentLength())
             : String("Admin sign-in needed.");
+        if (s_uploadError.isEmpty()) { s_updating = true; appUpdating(true); }
       }
       if (s_uploadError.length()) return;            // ignore the rest of a rejected file
       if (len) s_uploadError = ota::uploadChunk(data, len, index);
@@ -346,7 +353,10 @@ static void addFirmwareRoutes() {
         s_uploadError = ota::uploadFinish();
         s_uploadDone = s_uploadError.isEmpty();
       }
-      if (s_uploadError.length()) ota::uploadAbort();
+      if (s_uploadError.length()) {
+        ota::uploadAbort();
+        if (s_updating) { s_updating = false; appUpdating(false); }
+      }
     });
   s_server.on("/api/backup", HTTP_GET, [](AsyncWebServerRequest *r) {
     const bool secrets = r->hasParam("secrets") && r->getParam("secrets")->value() == "1";
@@ -402,6 +412,7 @@ static void addNetworkRoutes() {
 // ---- start-up -----------------------------------------------------------------------------
 
 void begin() {
+  restarts::begin();
   ota::begin();
   auth::begin();
   net::begin();

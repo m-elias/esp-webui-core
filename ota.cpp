@@ -12,6 +12,7 @@
 //    bootloader marks it bad and boots the previous firmware.
 
 #include "ota.h"
+#include "restarts.h"
 #include "webui.h"
 #include "webui_config.h"
 #include <Update.h>
@@ -253,6 +254,7 @@ String infoJson() {
   j += "\"built\":\"" __DATE__ " " __TIME__ "\",";
   j += "\"chip\":\"" + String(ESP.getChipModel()) + "\",";
   j += "\"uptime\":" + String((uint32_t)(esp_timer_get_time() / 1000000)) + ",";   // seconds since start
+  j += restarts::json() + ",";
   j += "\"pendingVerify\":" + String(s_pendingVerify ? "true" : "false") + ",";
   j += "\"running\":" + slotJson(running) + ",";
   j += "\"other\":" + slotJson(other);
@@ -275,6 +277,7 @@ String rollBackNow() {
     return "Could not switch firmware slots.";
   }
   logf("switching back to %s in slot %s", slotVersion(other->label).c_str(), other->label);
+  restarts::because("Switched back");
   scheduleRestart();
   return "";
 }

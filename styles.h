@@ -419,7 +419,7 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .seg { display:flex; border-radius:8px; overflow:hidden; border:1px solid #bdc3c7; }
 .seg button { flex:1; border:0; padding:10px; background:#fff; color:#2c3e50; font-size:1em; cursor:pointer; }
 .seg button.on { background:var(--accent); color:#fff; }
-.btn-row { display:flex; gap:10px; flex-wrap:wrap; }
+.btn-row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start; }   /* a "Not saved" badge under one button doesn't stretch the other */
 .btn-row .touch-button { flex:1; min-width:150px; white-space:nowrap; }   /* stack rather than wrap text */
 .file-name { margin:8px 0 0; font-weight:bold; overflow-wrap:anywhere; }
 .status-item { gap:12px; flex-wrap:wrap; align-items:center; }
@@ -511,6 +511,14 @@ select { padding-right:48px; cursor:pointer;
 /* Settings: cards side by side (300 px+ each). Cards in a row stretch to the
    same height, and a row's cards widen to fill it, so there are no gaps. */
 .card-cols { display:flex; flex-wrap:wrap; gap:15px; margin-bottom:15px; }
+/* .cards: a page's cards flowing into as many columns as fit (one on phones), each
+   card straight under the one before it, so short and tall cards leave no gaps.
+   Reading order runs down the first column, then the next. */
+.cards { columns:400px; column-gap:15px; }
+/* Wide screens: room for a third column of cards (and wider rows elsewhere). */
+@media (min-width:1400px) { .container { max-width:1340px; } }
+.cards > .card, .cards > * > .card, .cards > .info { break-inside:avoid; margin:0 0 15px; }
+.cards > .card:first-child { margin-top:0; }
 .card-cols > .card { flex:1 1 300px; margin:0; min-width:0; }
 /* A column of cards inside a row (e.g. two short cards beside a tall one) */
 .card-cols > .col { flex:1 1 300px; display:flex; flex-direction:column; gap:15px; min-width:0; }
