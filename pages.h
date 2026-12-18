@@ -717,13 +717,14 @@ function msg(t,ok){
 // A page places <div class="status-item" data-tile="key"></div> in a .tiles group and,
 // after fetching the tile's source, calls wuiTiles.fill(src, data). The label, the value
 // and a pin mark come from the list below. Tapping a tile pins or unpins it. Pinned tiles
-// show as value-only chips under the tabs on every page, in the order they were pinned
-// (admin, this browser only); tapping a chip unpins it.
+// show as value-only chips under the tabs on every page, in the order of the list below
+// (the pages' order; admin, this browser only); tapping a chip unpins it.
 const wuiTiles=(function(){
   const D={}, cache={}, ST='/api/status', FW='/api/fw';
   const E=t=>{const d=document.createElement('div');d.textContent=t==null?'':t;return d.innerHTML;};
   const kb=b=>Math.round(b/1024)+' KB', eth=s=>s.eth||{};
   const srcs=d=>[].concat(d.src);
+  // Keep this list in page order (tab order, then each page's tiles): the chips follow it.
   // label: on the tile; chip: the chip's tooltip (when the label alone is unclear);
   // html: the tile's value; bar: the chip's value (plain, no links) when it differs.
   const def=(k,d)=>{ D[k]=d; };
@@ -801,7 +802,7 @@ const wuiTiles=(function(){
   let bar=null, timer=null, lost=false;
   function render(){
     if(!bar) return;
-    const p=pins().filter(k=>D[k]);
+    const order=Object.keys(D), p=pins().filter(k=>D[k]).sort((a,b)=>order.indexOf(a)-order.indexOf(b));
     bar.style.display=p.length?'':'none';
     if(!p.length) return;
     bar.innerHTML=(lost?'<span class="pchip lost"><span class="dot bad"></span>No answer</span>':'')+p.map(k=>{
