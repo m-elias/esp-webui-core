@@ -7,9 +7,16 @@ shared code, not in one project.
 ## Layout
 
 - **Phone first.** Check every page at 390 px wide as well as on a desktop.
-- **Cards.** Everything sits in a `.card` with a `WEBUI_H2` title. Cards that belong
-  together go in `.card-cols` (side by side when there's room, stacked on phones);
-  a column of short cards beside a tall one goes in `.col`.
+- **Cards.** Everything sits in a `.card` with a `WEBUI_H2` title.
+- **No blank space.** A page's cards go in one `.cards` flow: they fill as many columns
+  as fit (one on phones), each straight under the one before, so cards of different
+  heights leave no gaps. Columns are at least 400 px wide: one on phones, two on
+  laptops and tablets, three on screens 1400 px and wider. Use `.card-cols` (a row whose cards are stretched to the same
+  height) only for a pair that is read side by side, like the main and backup networks.
+- **Short cards.** A card is about a phone screen tall at most. A list of things the
+  user adds (unmute times, ...) is one card per item, not one tall card, with the
+  "Add ..." button in the card that introduces the list. Generated cards join the
+  flow from a `display:contents` container.
 - **Buttons.** A lone button sits centred under the card's content, sized to its
   label. Two buttons share a `.btn-row` only when both labels are short (about 14
   characters or less, e.g. "Save colour" / "Default"); otherwise each gets its own
@@ -80,6 +87,11 @@ shared code, not in one project.
   icon" goes back to the project's own (or to none).
 - A project that shouldn't be added to home screens sets `WEBUI_HOMESCREEN 0`: pages
   then link only the tab icon.
+
+## Versions
+
+- Firmware versions show as `v0.3.27` everywhere (`fwv()` in /webui.js adds the `v`
+  if the build didn't), and builds are named the same way.
 
 ## Wording
 
