@@ -4,6 +4,8 @@
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
 #include <esp_attr.h>
+#include <esp_sntp.h>
+#include <time.h>
 
 namespace restarts {
 
@@ -15,6 +17,7 @@ struct Rtc {
   uint32_t minHeap;    // lowest free memory seen
   uint32_t minBlock;   // smallest "largest free block" seen (fragmentation)
   char     why[16];    // planned restart: what asked for it
+  uint32_t epoch;      // the time (Unix seconds) at the last update, 0 = clock not set
   uint32_t check;
 };
 static RTC_NOINIT_ATTR Rtc s_rtc;
@@ -25,11 +28,23 @@ struct Rec {             // one restart, as saved
   uint8_t  known;        // the figures before it are known
   char     why[16];
   uint32_t upSec, minHeap, minBlock;
+  uint32_t at;           // when it happened (Unix seconds), 0 = not known
 };
 static const int KEEP = 5;
 static Rec s_recs[KEEP];
 static int s_n = 0;
 static uint32_t s_lastMs = 0;
+static bool s_atDone = false;          // the newest restart's time is filled in (or known)
+static bool s_sntpChecked = false;
+static const char *KEY = "recs2";      // "recs" was the layout without times
+static const uint32_t CLOCK_OK = 1700000000;   // before this, the clock isn't set yet
+
+static void save() {
+  Preferences p;
+  p.begin("wuirst", false);
+  p.putBytes(KEY, s_recs, sizeof(Rec) * s_n);
+  p.end();
+}
 
 static uint32_t sum(const Rtc &r) {
   const uint8_t *p = (const uint8_t *)&r;
@@ -73,15 +88,18 @@ void begin() {
     now.minBlock = s_rtc.minBlock;
     if (reason == ESP_RST_SW) memcpy(now.why, s_rtc.why, sizeof now.why - 1);
   }
+  if (rtcValid() && s_rtc.epoch >= CLOCK_OK) now.at = s_rtc.epoch;   // last second the old run knew the time
+  s_atDone = now.at != 0;
   Preferences p;
   p.begin("wuirst", false);
-  s_n = p.getBytes("recs", s_recs, sizeof s_recs) / sizeof(Rec);
+  if (p.isKey("recs")) p.remove("recs");
+  s_n = p.getBytes(KEY, s_recs, sizeof s_recs) / sizeof(Rec);
   if (s_n > KEEP) s_n = KEEP;
   memmove(&s_recs[1], &s_recs[0], sizeof(Rec) * (KEEP - 1));
   s_recs[0] = now;
   if (s_n < KEEP) s_n++;
-  p.putBytes("recs", s_recs, sizeof(Rec) * s_n);
   p.end();
+  save();
   Serial.printf("[%7.1fs] restart: %s", millis() / 1000.0, reasonText(now.reason, now.why));
   if (now.known) Serial.printf(" after %lu s, lowest free memory %lu bytes", (unsigned long)now.upSec, (unsigned long)now.minHeap);
   Serial.print("\r\n");
@@ -97,6 +115,22 @@ void loop() {
   const uint32_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
   if (mh < s_rtc.minHeap) s_rtc.minHeap = mh;
   if (lb < s_rtc.minBlock) s_rtc.minBlock = lb;
+
+  // The time, for the record. Devices that don't set their clock themselves get it
+  // from the internet here (UTC; pages show it in the browser's own time zone).
+  if (!s_sntpChecked && millis() > 5000) {
+    s_sntpChecked = true;
+    if (!esp_sntp_enabled()) configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+  }
+  const time_t t = time(nullptr);
+  if (t >= CLOCK_OK) {
+    s_rtc.epoch = (uint32_t)t;
+    if (!s_atDone) {             // the restart happened about when this run started
+      s_atDone = true;
+      s_recs[0].at = (uint32_t)t - s_rtc.upSec;
+      save();
+    }
+  }
   s_rtc.check = sum(s_rtc);
 }
 
@@ -118,6 +152,7 @@ String json() {
     const bool bad = r.reason == ESP_RST_PANIC || r.reason == ESP_RST_INT_WDT || r.reason == ESP_RST_TASK_WDT ||
                      r.reason == ESP_RST_WDT || r.reason == ESP_RST_BROWNOUT;
     j += bad ? "true" : "false";
+    if (r.at) j += ",\"at\":" + String(r.at);
     if (r.known) j += ",\"up\":" + String(r.upSec) + ",\"min\":" + String(r.minHeap) + ",\"block\":" + String(r.minBlock);
     j += "}";
   }

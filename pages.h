@@ -345,7 +345,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Restarts</h2>
     <div id="rsList"></div>
-    <p class="hint">The last 5, newest first; a crash or hang is marked. "Ran" is how long it had been running, "low" the least free memory it had before that restart.</p>
+    <p class="hint">The last 5, newest first, with when they happened (once the device has the time from the internet); a crash or hang is marked.</p>
   </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Install an update</h2>
@@ -404,9 +404,10 @@ function render(f){
     $('uptime').textContent=upFor(f.uptime);
     const kb=b=>Math.round(b/1024)+' KB';
     if(f.heap) $('heap').textContent=kb(f.heap.free)+', low '+kb(f.heap.min);
+    const when=t=>new Date(t*1000).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
     if(f.restarts) $('rsList').innerHTML=f.restarts.map(r=>'<div class="status-item"><span>'+
-      (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+'</span><span'+
-      (r.up!=null?' title="Biggest free block: '+kb(r.block)+'">ran '+upFor(r.up)+' · low '+kb(r.min):'>')+'</span></div>').join('')||'<p class="hint">None yet.</p>';
+      (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+'</span><span>'+(r.at?when(r.at):'')+'</span></div>'+
+      (r.up!=null?'<p class="hint" style="margin:-2px 0 8px" title="Biggest free block: '+kb(r.block)+'">Had run '+upFor(r.up)+' · lowest free memory '+kb(r.min)+'</p>':'')).join('')||'<p class="hint">None yet.</p>';
     $('state').innerHTML=f.pendingVerify?'<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>';
     const o=f.other;
     if(o&&o.hasImage){
