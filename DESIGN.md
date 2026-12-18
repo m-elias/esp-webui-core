@@ -63,6 +63,10 @@ shared code, not in one project.
   card on the sign-in page. The device shows that someone is waiting (a flashing key
   or LED, via `auth::approvalPending()`), and one press approves within 20 s. It signs
   that browser in to one account (`WEBUI_APPROVAL_ACCOUNT`), never as admin.
+- Who is signing in: with other accounts the sign-in page lists their names (the
+  last one used is picked), or, with `WEBUI_SIGNIN_BY_PASSWORD`, there is no list and
+  the password alone decides (admin first, then `users::checkByPassword()`), so every
+  account needs its own password. With no other accounts it's just the admin password.
 - First run asks for an admin password (at least 8 characters) before anything else.
 - The setup hotspot is `APP_HOTSPOT_PREFIX` + the last 4 hex digits of the MAC, read
   from the chip (not from Wi-Fi, which reads zeros before the radio starts).
