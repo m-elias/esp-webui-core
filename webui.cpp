@@ -36,6 +36,7 @@ __attribute__((weak)) Need appNeed(const String &) { return Need::Admin; }
 __attribute__((weak)) void appStatus(String &) {}
 __attribute__((weak)) void appMe(String &, const auth::Who &) {}
 __attribute__((weak)) void appBackup(String &, bool) {}
+__attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
 
@@ -110,6 +111,7 @@ void factoryReset() {
   restarts::because("Factory reset");
   Serial.flush();
   delay(200);
+  appBeforeRestart();
   ESP.restart();
 }
 

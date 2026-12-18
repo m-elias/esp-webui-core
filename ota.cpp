@@ -13,6 +13,7 @@
 
 #include "ota.h"
 #include "restarts.h"
+#include "webui.h"
 #include "webui_config.h"
 #include <Update.h>
 #include <esp_ota_ops.h>
@@ -139,6 +140,7 @@ void loop(bool webServerUp) {
     logf("restarting");
     Serial.flush();
     delay(100);
+    webui::appBeforeRestart();
     ESP.restart();
   }
 }

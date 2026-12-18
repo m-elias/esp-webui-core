@@ -62,5 +62,8 @@ void appSignedOut(int user);                      // sign-out: close live connec
 // while an upload runs: blank it on true, bring it back on false.
 void appUpdating(bool on);
 const AppIcons *appIcons();                       // the project's icons (default: none)
+void appBeforeRestart();                          // just before any restart the library does (update,
+                                                  // Wi-Fi change, restart button, factory reset): e.g.
+                                                  // latch an output pin so it doesn't glitch
 
 }  // namespace webui
