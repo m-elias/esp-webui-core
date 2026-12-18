@@ -146,7 +146,7 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
       <div class="status-item" data-tile="addr"></div>
       )rawliteral" WEBUI_WIFI_UPTIME_TILE R"rawliteral(
     </div>
-    <p class="hint">Tap a tile's pin to keep it under the tabs on every page (this browser only). Tap it there to unpin.</p>
+    <p class="hint">Tap a tile to keep it under the tabs on every page (this browser only). Tap it again, or tap it there, to unpin.</p>
   </div>
 
   <div class="card-cols">
@@ -716,14 +716,15 @@ function msg(t,ok){
 // ---- Info tiles you can pin ----
 // A page places <div class="status-item" data-tile="key"></div> in a .tiles group and,
 // after fetching the tile's source, calls wuiTiles.fill(src, data). The label, the value
-// and a pin button come from the list below. Pinned tiles show as chips under the tabs
-// on every page (admin, this browser only); tapping a chip unpins it.
+// and a pin mark come from the list below. Tapping a tile pins or unpins it. Pinned tiles
+// show as value-only chips under the tabs on every page, in the order they were pinned
+// (admin, this browser only); tapping a chip unpins it.
 const wuiTiles=(function(){
   const D={}, cache={}, ST='/api/status', FW='/api/fw';
   const E=t=>{const d=document.createElement('div');d.textContent=t==null?'':t;return d.innerHTML;};
   const kb=b=>Math.round(b/1024)+' KB', eth=s=>s.eth||{};
   const srcs=d=>[].concat(d.src);
-  // label: on the tile; chip: in the pinned strip (when the label alone is unclear);
+  // label: on the tile; chip: the chip's tooltip (when the label alone is unclear);
   // html: the tile's value; bar: the chip's value (plain, no links) when it differs.
   const def=(k,d)=>{ D[k]=d; };
   def('eLink',{label:'Cable',chip:'Ethernet',src:ST,
@@ -768,17 +769,20 @@ const wuiTiles=(function(){
   function marks(){
     const p=pins();
     document.querySelectorAll('.status-item[data-tile].tb').forEach(t=>{
-      const on=p.includes(t.dataset.tile), b=t.querySelector('.tpin');
+      const on=p.includes(t.dataset.tile);
       t.classList.toggle('pinned',on);
-      if(b){ b.title=on?'Unpin from the top':'Pin to the top of every page'; b.setAttribute('aria-pressed',on); }
+      t.title=on?'Tap to unpin from the top':'Tap to pin to the top of every page'; t.setAttribute('aria-pressed',on);
     });
   }
   function build(){
     document.querySelectorAll('.status-item[data-tile]:not(.tb)').forEach(t=>{
       const d=D[t.dataset.tile]; if(!d) return;
       t.classList.add('tb');
-      t.innerHTML='<span>'+d.label+'<button type="button" class="tpin">'+PIN+'</button></span><span class="tv">…</span>';
-      t.querySelector('.tpin').onclick=()=>toggle(t.dataset.tile);
+      t.innerHTML='<span>'+d.label+'<span class="tpin">'+PIN+'</span></span><span class="tv">…</span>';
+      t.tabIndex=0; t.setAttribute('role','button');
+      // anywhere on the tile pins or unpins it (links in it still open)
+      t.onclick=e=>{ if(!e.target.closest('a')) toggle(t.dataset.tile); };
+      t.onkeydown=e=>{ if(e.key=='Enter'||e.key==' '){ e.preventDefault(); toggle(t.dataset.tile); } };
     });
     marks();
   }
@@ -803,7 +807,7 @@ const wuiTiles=(function(){
     bar.innerHTML=(lost?'<span class="pchip lost"><span class="dot bad"></span>No answer</span>':'')+p.map(k=>{
       const d=D[k], c=latest(d); let v='…';
       if(c){ try{ v=(d.bar||d.html)(c.d); }catch(e){ v='—'; } }
-      return '<button type="button" class="pchip" data-k="'+k+'" title="Tap to unpin"><span class="pl">'+(d.chip||d.label)+'</span> '+v+'<span class="px">×</span></button>';
+      return '<button type="button" class="pchip" data-k="'+k+'" title="'+(d.chip||d.label)+' (tap to unpin)">'+v+'</button>';
     }).join('');
     bar.querySelectorAll('.pchip[data-k]').forEach(b=>b.onclick=()=>toggle(b.dataset.k));
   }

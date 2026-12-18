@@ -559,20 +559,19 @@ select { padding-right:48px; cursor:pointer;
 .tabbar .tabs.op a { flex:none; padding:6px 0; border:0; color:#dde2e8; text-decoration:underline; }
 .pinline { max-width:1024px; margin:6px auto 0; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
 /* Pinned tiles: one chip each; tapping a chip unpins it */
-.pchip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:3px 8px 3px 10px; border-radius:999px;
+.pchip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:3px 10px; border-radius:999px;
   background:#1d2532; border:1px solid #2f3b4d; color:#dde2e8; font:600 13px/1.4 inherit; font-family:inherit; cursor:pointer;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.pchip .pl { color:#93a0b3; font-weight:400; }
-.pchip .px { color:#6f7c8f; font-weight:400; margin-left:2px; }
 .pchip .badge { padding:0 6px; font-size:12px; }
 .pchip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:2px; }
 .pchip.lost { cursor:default; border-color:#7a3a35; }
 /* The pin on each info tile */
-.status-item.tb { position:relative; padding-right:34px; }
-.tpin { position:absolute; top:2px; right:2px; width:32px; height:32px; padding:0; border:0; border-radius:8px;
-  background:transparent; color:#5d6a7d; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.status-item.tb { position:relative; padding-right:30px; }
+.status-item.tb { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.tpin { position:absolute; top:8px; right:10px; color:#5d6a7d; display:flex; pointer-events:none; }
 .tpin svg { transform:rotate(45deg); }
-.tpin:hover { color:#93a0b3; }
+.status-item.tb:hover .tpin { color:#93a0b3; }
+.status-item.pinned { box-shadow:inset 0 0 0 1px var(--accent); }
 .status-item.pinned .tpin { color:var(--accent); }
 .status-item.pinned .tpin svg { transform:none; }
 .dot.ok { background:#2ecc71; } .dot.mid { background:#f0a030; } .dot.bad { background:#e74c3c; }

@@ -29,9 +29,10 @@ shared code, not in one project.
 - **Pinnable tiles.** A tile in `.tiles` that is worth watching from other pages is
   `<div class="status-item" data-tile="key"></div>`, defined once in /webui.js
   (`wuiTiles`: label, source, how its value shows) and filled with
-  `wuiTiles.fill(src, data)`. Each gets a pin; pinned tiles show as chips under the tabs
-  on every page (admin, this browser only), and tapping a chip unpins it. A chip whose
-  label alone is unclear elsewhere gets its own (`chip`: "Wi-Fi address").
+  `wuiTiles.fill(src, data)`. Tapping anywhere on the tile (except a link) pins or
+  unpins it. Pinned tiles show as value-only chips under the tabs on every page, in the
+  order they were pinned (admin, this browser only); tapping a chip unpins it. The
+  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Wi-Fi address").
 - **Messages** float at the bottom of the screen (`msg()` in /webui.js, using the
   page's `#msg` box): green for done (goes after 4 s), red for a problem (stays until
   tapped). The page never scrolls or jumps to show one; pages don't define their own
