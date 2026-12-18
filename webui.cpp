@@ -34,6 +34,7 @@ __attribute__((weak)) Need appNeed(const String &) { return Need::Admin; }
 __attribute__((weak)) void appStatus(String &) {}
 __attribute__((weak)) void appMe(String &, const auth::Who &) {}
 __attribute__((weak)) void appBackup(String &, bool) {}
+__attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 
 // ---- helpers ----------------------------------------------------------------------
@@ -106,6 +107,7 @@ void factoryReset() {
   Serial.printf("[%7.1fs] webui: FACTORY RESET: all settings erased, restarting\r\n", millis() / 1000.0);
   Serial.flush();
   delay(200);
+  appBeforeRestart();
   ESP.restart();
 }
 

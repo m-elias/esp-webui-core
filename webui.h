@@ -57,5 +57,8 @@ void appMe(String &json, const auth::Who &who);   // add fields to /api/me
 void appBackup(String &json, bool secrets);       // add the project's part to the backup file
 void appSignedOut(int user);                      // sign-out: close live connections (-1 = everyone)
 const AppIcons *appIcons();                       // the project's icons (default: none)
+void appBeforeRestart();                          // just before any restart the library does (update,
+                                                  // Wi-Fi change, restart button, factory reset): e.g.
+                                                  // latch an output pin so it doesn't glitch
 
 }  // namespace webui

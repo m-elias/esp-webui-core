@@ -80,7 +80,9 @@ class="status"></div>`. A Settings page places the shared cards:
 `appNeed(url)` who may open the project's own URLs (default: admin only),
 `appStatus(json)` extra `/api/status` fields, `appMe(json, who)` extra `/api/me`
 fields, `appBackup(json, secrets)` the project's part of the backup,
-`appSignedOut(user)` close open live connections on a sign-out.
+`appSignedOut(user)` close open live connections on a sign-out,
+`appBeforeRestart()` just before any restart the library does (e.g. latch an output
+pin so it doesn't glitch).
 
 **Icons** (optional): define `webui::appIcons()` returning the project's PNGs
 (`tab32`, `tab48`, `home180`, `home192`, `home512`; leave any out). Without them
