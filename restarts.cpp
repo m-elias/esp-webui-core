@@ -120,7 +120,13 @@ void loop() {
   // from the internet here (UTC; pages show it in the browser's own time zone).
   if (!s_sntpChecked && millis() > 5000) {
     s_sntpChecked = true;
-    if (!esp_sntp_enabled()) configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+    if (!esp_sntp_enabled()) {
+      // configTime() also sets the time zone to UTC; put back the project's own zone.
+      const char *tz = getenv("TZ");
+      const String keep = tz ? tz : "";
+      configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+      if (keep.length()) { setenv("TZ", keep.c_str(), 1); tzset(); }
+    }
   }
   const time_t t = time(nullptr);
   if (t >= CLOCK_OK) {
