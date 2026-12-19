@@ -455,7 +455,7 @@ function render(f){
     const when=t=>new Date(t*1000).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
     if(f.restarts) $('rsList').innerHTML=f.restarts.map(r=>'<div class="status-item"><span>'+
       (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+'</span><span>'+(r.at?when(r.at):'')+'</span></div>'+
-      (r.up!=null?'<p class="hint" style="margin:-2px 0 8px" title="Biggest free block: '+kb(r.block)+'">Had run '+upFor(r.up)+' · lowest free memory '+kb(r.min)+'</p>':'')).join('')||'<p class="hint">None yet.</p>';
+      (r.up!=null?'<p class="hint" style="margin:-2px 0 8px" title="Biggest free block: '+kb(r.block)+'">Had run '+upFor(r.up)+' · lowest free memory '+kb(r.min)+'</p>':'')+(r.crash?'<p class="hint" style="margin:-4px 0 8px;font-family:monospace;font-size:12px;word-break:break-all;user-select:all" title="Crash report: copy it to whoever looks after the firmware">'+r.crash+'</p>':'')).join('')||'<p class="hint">None yet.</p>';
     const o=f.other;
     if(o&&o.hasImage){
       $('slotCard').style.display='block';

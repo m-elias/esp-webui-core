@@ -6,6 +6,7 @@
 #include <esp_attr.h>
 #include <esp_sntp.h>
 #include <esp_app_desc.h>
+#include <esp_core_dump.h>
 #include <time.h>
 
 namespace restarts {
@@ -30,6 +31,7 @@ struct Rec {             // one restart, as saved
   char     why[16];
   uint32_t upSec, minHeap, minBlock;
   uint32_t at;           // when it happened (Unix seconds), 0 = not known
+  char     crash[200];   // crash report: reason, task, address list (read with the build's .elf)
 };
 static const int KEEP = 5;
 static Rec s_recs[KEEP];
@@ -37,7 +39,7 @@ static int s_n = 0;
 static uint32_t s_lastMs = 0;
 static bool s_atDone = false;          // the newest restart's time is filled in (or known)
 static bool s_sntpChecked = false;
-static const char *KEY = "recs2";      // "recs" was the layout without times
+static const char *KEY = "recs3";      // "recs"/"recs2" were older layouts
 static const uint32_t CLOCK_OK = 1700000000;   // before this, the clock isn't set yet
 
 static void save() {
@@ -78,6 +80,31 @@ static const char *reasonText(uint8_t r, const char *why) {
   }
 }
 
+// The firmware saves a crash report (core dump) to flash when it crashes. Keep the
+// short form of it with this restart, then clear it so it is only reported once.
+static void readCrash(Rec &r) {
+  if (esp_core_dump_image_check() != ESP_OK) return;
+  esp_core_dump_summary_t *sm = (esp_core_dump_summary_t *)calloc(1, sizeof(esp_core_dump_summary_t));
+  if (sm && esp_core_dump_get_summary(sm) == ESP_OK) {
+    char reason[64] = "";
+    esp_core_dump_get_panic_reason(reason, sizeof reason);
+    String c = String(reason[0] ? reason : "crash") + " | task " + String(sm->exc_task) + " | ";
+    char a[12];
+    snprintf(a, sizeof a, "0x%08lx", (unsigned long)sm->exc_pc);
+    c += a;
+    for (uint32_t i = 0; i < sm->exc_bt_info.depth && i < 16; i++) {
+      if (c.length() > sizeof(r.crash) - 13) break;
+      snprintf(a, sizeof a, " 0x%08lx", (unsigned long)sm->exc_bt_info.bt[i]);
+      c += a;
+    }
+    if (sm->exc_bt_info.corrupted) c += " (cut)";
+    strlcpy(r.crash, c.c_str(), sizeof r.crash);
+    Serial.printf("[%7.1fs] crash report: %s\r\n", millis() / 1000.0, r.crash);
+  }
+  free(sm);
+  esp_core_dump_image_erase();
+}
+
 void begin() {
   const uint8_t reason = (uint8_t)esp_reset_reason();
   Rec now = {};
@@ -91,9 +118,11 @@ void begin() {
   }
   if (rtcValid() && s_rtc.epoch >= CLOCK_OK) now.at = s_rtc.epoch;   // last second the old run knew the time
   s_atDone = now.at != 0;
+  readCrash(now);
   Preferences p;
   p.begin("wuirst", false);
   if (p.isKey("recs")) p.remove("recs");
+  if (p.isKey("recs2")) p.remove("recs2");
   s_n = p.getBytes(KEY, s_recs, sizeof s_recs) / sizeof(Rec);
   if (s_n > KEEP) s_n = KEEP;
   // A new firmware starts a new history: only the restart into it is kept.
@@ -164,6 +193,10 @@ String json() {
                      r.reason == ESP_RST_WDT || r.reason == ESP_RST_BROWNOUT;
     j += bad ? "true" : "false";
     if (r.at) j += ",\"at\":" + String(r.at);
+    if (r.crash[0]) {
+      String c = r.crash; c.replace("\\", "/"); c.replace("\"", "'");
+      j += ",\"crash\":\"" + c + "\"";
+    }
     if (r.known) j += ",\"up\":" + String(r.upSec) + ",\"min\":" + String(r.minHeap) + ",\"block\":" + String(r.minBlock);
     j += "}";
   }
