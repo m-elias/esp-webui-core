@@ -193,7 +193,7 @@ static Need needFor(const String &url) {
   if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
       url == "/api/login" || url == "/api/login/names" || url == "/api/login/approve") return Need::Public;
   if (url == "/network" || url == "/update" || url.startsWith("/api/fw") || url == "/api/status" ||
-      url == "/api/scan" || url == "/api/wifi" || url == "/api/hostname" || url == "/api/forget" ||
+      url == "/api/scan" || url == "/api/wifi" || url == "/api/hostname" || url == "/api/forget" || url == "/api/ip" ||
       url == "/api/restart" || url == "/api/backup" || url.startsWith("/api/restore") ||
       url == "/api/settings/ui" || url.startsWith("/api/settings/icon") || url.startsWith("/api/users/")) return Need::Admin;
   if (url == "/favicon.ico" || url == "/tab-32.png" || url == "/tab-48.png" || url == "/manifest.json" ||
@@ -326,6 +326,7 @@ static String backupJson(bool secrets) {
   String j = "{\"app\":\"" APP_NAME "\",\"format\":" WEBUI_BACKUP_FORMAT;
   j += ",\"fw\":\"" FW_VERSION "\",\"host\":\"" + net::jsonEscape(net::hostname()) + "\"";
   j += ",\"accent\":\"" + s_accent + "\"";
+  j += ",\"ip\":" + net::ipBackupJson();       // fixed addresses (by network name)
   appBackup(j, secrets);
   if (secrets) {
     j += ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
@@ -415,6 +416,14 @@ static void addNetworkRoutes() {
   s_server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (net::setHostname(formArg(r, "name"))) r->send(200, "text/plain", "ok");
     else r->send(400, "text/plain", "Use 1-32 letters, numbers or dashes (not at the start or end).");
+  });
+  s_server.on("/api/ip", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, net::ipJson()); });
+  s_server.on("/api/ip", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (formArg(r, "reset") == "1") { net::clearFixedIps(); r->send(200, "text/plain", "ok"); return; }
+    const String e = net::setFixedIp(formArg(r, "ssid"), formArg(r, "eth") == "1", formArg(r, "ip"), formArg(r, "gw"),
+                                     formArg(r, "mask"), formArg(r, "dns"), formArg(r, "check") != "0",
+                                     formArg(r, "now") != "0");
+    if (e.length()) r->send(400, "text/plain", e); else r->send(200, "text/plain", "ok");
   });
   s_server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (formArg(r, "backup") == "1") net::requestForgetBackup(); else net::requestForget();

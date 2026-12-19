@@ -26,6 +26,13 @@ shared code, not in one project.
   are grey (`secondary`); anything that erases or signs everyone out is red
   (`danger`) and asks for confirmation.
 - **Read-only values** are `.status-item` rows, or `.tiles` for a group of short ones.
+- **Pinnable tiles.** A tile in `.tiles` that is worth watching from other pages is
+  `<div class="status-item" data-tile="key"></div>`, defined once in /webui.js
+  (`wuiTiles`: label, source, how its value shows) and filled with
+  `wuiTiles.fill(src, data)`. Tapping anywhere on the tile (except a link) pins or
+  unpins it. Pinned tiles show as value-only chips under the tabs on every page, in the
+  pages' order, so each chip keeps its place (admin, this browser only); tapping a chip unpins it. The
+  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Wi-Fi address").
 - **Messages** float at the bottom of the screen (`msg()` in /webui.js, using the
   page's `#msg` box): green for done (goes after 4 s), red for a problem (stays until
   tapped). The page never scrolls or jumps to show one; pages don't define their own
@@ -63,6 +70,10 @@ shared code, not in one project.
   card on the sign-in page. The device shows that someone is waiting (a flashing key
   or LED, via `auth::approvalPending()`), and one press approves within 20 s. It signs
   that browser in to one account (`WEBUI_APPROVAL_ACCOUNT`), never as admin.
+- Who is signing in: with other accounts the sign-in page lists their names (the
+  last one used is picked), or, with `WEBUI_SIGNIN_BY_PASSWORD`, there is no list and
+  the password alone decides (admin first, then `users::checkByPassword()`), so every
+  account needs its own password. With no other accounts it's just the admin password.
 - First run asks for an admin password (at least 8 characters) before anything else.
 - The setup hotspot is `APP_HOTSPOT_PREFIX` + the last 4 hex digits of the MAC, read
   from the chip (not from Wi-Fi, which reads zeros before the radio starts).
@@ -71,6 +82,15 @@ shared code, not in one project.
 - A backup network is tried when the main one can't be joined within 30 s or is
   lost for 30 s, before the setup hotspot. While on the backup, the device checks for
   the main network every 2 minutes and goes back when it's in range.
+- **Fixed IP address** (Network > IP address) is kept per Wi-Fi network, by name, and
+  for Ethernet, so a device moved to another site still gets an automatic address
+  there. Before one is saved for the connection in use, the device asks the network
+  (ARP) whether anything already answers on it and refuses if so. After connecting
+  with a fixed address it checks the gateway answers within 8 s; if not, it uses an
+  automatic address until it restarts or the address is saved again, and the page
+  says so. The recovery button's 10-second hold also puts every connection back to
+  automatic. A restore applies fixed addresses from the next join, so nothing moves
+  half-way through.
 - Signing out all devices also closes their open pages and connections
   (`appSignedOut`), so everything has to sign in again.
 
