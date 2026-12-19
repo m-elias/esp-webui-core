@@ -542,8 +542,12 @@ select { padding-right:48px; cursor:pointer;
 .tiles .status-item > span:first-child { font-size:.8em; color:#93a0b3; }
 .tiles .status-item > span:last-child, .tiles .status-item > label { font-size:1em; text-align:left; overflow-wrap:anywhere; }
 .tiles .status-item a.addr { display:block; }
+/* Tile values: each line stays whole (shrunk a little, or the tile goes two wide). */
+.tiles .status-item .tv .tl, .tiles .status-item .tv a.addr { display:block; white-space:nowrap; overflow-wrap:normal; text-align:left; margin-left:0; }
+.tiles .status-item > span.tv { overflow-wrap:normal; max-width:100%; }
+.tiles .status-item.wide { grid-column:span 2; }
 .tiles .badge { white-space:nowrap; text-align:left; line-height:1.4; }
-.tiles .sig { white-space:normal; flex-wrap:wrap; justify-content:flex-start; }
+.tiles .sig { white-space:normal; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:2px; }
 .tiles .status-item > *:last-child { margin-left:0; text-align:left; }   /* values sit under their label */
 .stepper { max-width:380px; }                 /* number fields don't need the full card width */
 /* Tab bar: one row, sticks to the top. Short labels on phones. */

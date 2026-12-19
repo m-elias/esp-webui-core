@@ -802,6 +802,8 @@ const wuiTiles=(function(){
   const D={}, cache={}, ST='/api/status', FW='/api/fw';
   const E=t=>{const d=document.createElement('div');d.textContent=t==null?'':t;return d.innerHTML;};
   const kb=b=>Math.round(b/1024)+' KB', eth=s=>s.eth||{};
+  // A value is one or more lines (L); a line never breaks inside, see fit() below.
+  const L=t=>'<span class="tl">'+t+'</span>';
   const srcs=d=>[].concat(d.src);
   // Keep this list in page order (tab order, then each page's tiles): the chips follow it.
   // label: on the tile; chip: the chip's tooltip (when the label alone is unclear);
@@ -813,7 +815,7 @@ const wuiTiles=(function(){
   def('eAddr',{label:'Address',chip:'Ethernet address',src:ST,
     html:s=>{const e=eth(s);return e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');},
     bar:s=>{const e=eth(s);return e.ip||(e.link?'Waiting for DHCP…':'—');}});
-  def('eMac',{label:'MAC',chip:'Ethernet MAC',src:ST,html:s=>E(eth(s).mac||'—')});
+  def('eMac',{label:'MAC',chip:'Ethernet MAC',src:ST,html:s=>L(E(eth(s).mac||'—'))});
   def('mode',{label:'In use',chip:'Connection',src:ST,html:s=>
     s.mode=='ethernet'?'<span class="badge ok">Ethernet</span>':
     s.mode=='connected'?(s.onBackup?'<span class="badge warn">On backup</span>':'<span class="badge ok">Connected</span>'):
@@ -821,20 +823,23 @@ const wuiTiles=(function(){
     s.mode=='hotspot'?'<span class="badge ap">Setup hotspot</span>':'<span class="badge warn">Connecting…</span>'});
   def('saved',{label:'Main network',src:ST,html:s=>E(s.ssid||'none')});
   def('saved2',{label:'Backup network',src:ST,html:s=>E(s.backup||'none')});
-  def('rssi',{label:'Signal',chip:'Wi-Fi signal',src:ST,html:s=>s.linked?sigHtml(s.rssi):'—',
+  def('rssi',{label:'Signal',chip:'Wi-Fi signal',src:ST,html:s=>{ if(!s.linked||!s.rssi) return '—';
+    const h=sigHtml(s.rssi), m=h.match(/^(.*<\/i><\/span>)([^<]*) · ([^<]*)<\/span>$/);
+    return m? m[1]+L(m[2])+L(m[3])+'</span>' : h; },
     bar:s=>s.linked?'<span class="dot '+(s.rssi>=-67?'ok':s.rssi>=-75?'mid':'bad')+'"></span>'+s.rssi+' dBm':'—'});
-  def('ap',{label:'Access point',src:ST,html:s=>s.bssid?E(s.bssid)+' · channel '+s.channel:'—'});
+  def('ap',{label:'Access point',src:ST,html:s=>s.bssid?L(E(s.bssid))+L('channel '+s.channel):'—'});
   def('addr',{label:'Address',chip:'Wi-Fi address',src:ST,
     html:s=>(!s.linked&&s.mode=='hotspot')?'<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>':
       '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>',
     bar:s=>E(s.ip)});
   def('uptime',{label:'Running for',chip:'Up',src:[ST,FW],html:s=>upFor(s.uptime)});
   def('ver',{label:'Running',chip:'Firmware',src:FW,html:f=>E(fwv(f.version))});
-  def('built',{label:'Built',src:FW,html:f=>E(f.built)});
-  def('chip',{label:'Board',src:FW,html:f=>E(f.chip)});
+  def('built',{label:'Built',src:FW,html:f=>{ const b=String(f.built||''), i=b.lastIndexOf(' '); return i>0?L(E(b.slice(0,i)))+L(E(b.slice(i+1))):L(E(b)); }});
+  def('chip',{label:'Board',src:FW,html:f=>L(E(f.chip))});
   def('state',{label:'State',chip:'Firmware state',src:FW,html:f=>f.pendingVerify?
     '<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>'});
-  def('heap',{label:'Free memory',src:FW,html:f=>f.heap?kb(f.heap.free)+', low '+kb(f.heap.min):'—'});
+  def('heap',{label:'Free memory',src:FW,html:f=>f.heap?L(kb(f.heap.free)+',')+L('low '+kb(f.heap.min)):'—',
+    bar:f=>f.heap?kb(f.heap.free)+', low '+kb(f.heap.min):'—'});
 
   const PIN='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z"/></svg>';
   function pins(){
@@ -873,10 +878,22 @@ const wuiTiles=(function(){
     build();
     document.querySelectorAll('.status-item[data-tile].tb').forEach(t=>{
       const d=D[t.dataset.tile];
-      if(d&&srcs(d).includes(src)){ try{ t.querySelector('.tv').innerHTML=d.html(data); }catch(e){} }
+      if(d&&srcs(d).includes(src)){ try{ const v=t.querySelector('.tv'), h=d.html(data); if(v.innerHTML!=h){ v.innerHTML=h; fit(t); } }catch(e){} }
     });
     render();
   }
+  // A line that doesn't fit its tile gets smaller, down to 80%; if it still doesn't
+  // fit, the tile takes two columns. Text never breaks inside a line.
+  function fit(t){
+    t.classList.remove('wide');
+    const lines=t.querySelectorAll('.tv .tl, .tv a.addr');
+    lines.forEach(l=>l.style.fontSize='');
+    const avail=t.clientWidth-24;            // the tile's padding
+    let wide=false;
+    lines.forEach(l=>{ const w=l.scrollWidth; if(w>avail){ const k=avail/w; if(k<0.8) wide=true; else l.style.fontSize=(Math.floor(k*100)/100)+'em'; } });
+    if(wide){ t.classList.add('wide'); lines.forEach(l=>l.style.fontSize=''); }
+  }
+  let rt; window.addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>document.querySelectorAll('.status-item[data-tile].tb').forEach(fit),150); });
   // ---- the pinned strip (nav.js gives it its element) ----
   let bar=null, timer=null, lost=false;
   function render(){
