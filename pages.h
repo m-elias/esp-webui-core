@@ -395,7 +395,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Restarts</h2>
     <div id="rsList"></div>
-    <p class="hint">Since this firmware was installed (the last 5), newest first; a crash or hang is marked.</p>
+    <p class="hint">Since this firmware was installed (the last 5), newest first. Crashes and hangs are marked and kept through updates, with the version they happened on.</p>
   </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Install an update</h2>
@@ -454,7 +454,7 @@ function render(f){
     const kb=b=>Math.round(b/1024)+' KB';
     const when=t=>new Date(t*1000).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
     if(f.restarts) $('rsList').innerHTML=f.restarts.map(r=>'<div class="status-item"><span>'+
-      (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+'</span><span>'+(r.at?when(r.at):'')+'</span></div>'+
+      (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+(r.ver?' <span class="hint">on '+fwv(r.ver)+'</span>':'')+'</span><span>'+(r.at?when(r.at):'')+'</span></div>'+
       (r.up!=null?'<p class="hint" style="margin:-2px 0 8px" title="Biggest free block: '+kb(r.block)+'">Had run '+upFor(r.up)+' · lowest free memory '+kb(r.min)+'</p>':'')+(r.crash?'<p class="hint" style="margin:-4px 0 8px;font-family:monospace;font-size:12px;word-break:break-all;user-select:all" title="Crash report: copy it to whoever looks after the firmware">'+r.crash+'</p>':'')).join('')||'<p class="hint">None yet.</p>';
     const o=f.other;
     if(o&&o.hasImage){

@@ -9,6 +9,10 @@
 #include <esp_core_dump.h>
 #include <time.h>
 
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
+
 namespace restarts {
 
 // Memory that keeps its contents through a crash, watchdog or software restart (not a
@@ -20,6 +24,7 @@ struct Rtc {
   uint32_t minBlock;   // smallest "largest free block" seen (fragmentation)
   char     why[16];    // planned restart: what asked for it
   uint32_t epoch;      // the time (Unix seconds) at the last update, 0 = clock not set
+  char     ver[16];    // the firmware version that is running
   uint32_t check;
 };
 static RTC_NOINIT_ATTR Rtc s_rtc;
@@ -32,6 +37,7 @@ struct Rec {             // one restart, as saved
   uint32_t upSec, minHeap, minBlock;
   uint32_t at;           // when it happened (Unix seconds), 0 = not known
   char     crash[200];   // crash report: reason, task, address list (read with the build's .elf)
+  char     ver[16];      // firmware that was running when it happened ("" = not known)
 };
 static const int KEEP = 5;
 static Rec s_recs[KEEP];
@@ -39,7 +45,7 @@ static int s_n = 0;
 static uint32_t s_lastMs = 0;
 static bool s_atDone = false;          // the newest restart's time is filled in (or known)
 static bool s_sntpChecked = false;
-static const char *KEY = "recs3";      // "recs"/"recs2" were older layouts
+static const char *KEY = "recs4";      // "recs", "recs2", "recs3" were older layouts
 static const uint32_t CLOCK_OK = 1700000000;   // before this, the clock isn't set yet
 
 static void save() {
@@ -61,7 +67,13 @@ static void rtcStart() {
   memset(&s_rtc, 0, sizeof s_rtc);
   s_rtc.magic = MAGIC;
   s_rtc.minHeap = s_rtc.minBlock = 0xFFFFFFFF;
+  strlcpy(s_rtc.ver, FW_VERSION, sizeof s_rtc.ver);
   s_rtc.check = sum(s_rtc);
+}
+
+static bool isBad(uint8_t r) {   // a crash, hang or power dip, as opposed to a planned restart
+  return r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT ||
+         r == ESP_RST_WDT || r == ESP_RST_BROWNOUT;
 }
 
 static const char *reasonText(uint8_t r, const char *why) {
@@ -115,6 +127,7 @@ void begin() {
     now.minHeap = s_rtc.minHeap;
     now.minBlock = s_rtc.minBlock;
     if (reason == ESP_RST_SW) memcpy(now.why, s_rtc.why, sizeof now.why - 1);
+    memcpy(now.ver, s_rtc.ver, sizeof now.ver - 1);
   }
   if (rtcValid() && s_rtc.epoch >= CLOCK_OK) now.at = s_rtc.epoch;   // last second the old run knew the time
   s_atDone = now.at != 0;
@@ -123,12 +136,21 @@ void begin() {
   p.begin("wuirst", false);
   if (p.isKey("recs")) p.remove("recs");
   if (p.isKey("recs2")) p.remove("recs2");
+  if (p.isKey("recs3")) p.remove("recs3");
   s_n = p.getBytes(KEY, s_recs, sizeof s_recs) / sizeof(Rec);
   if (s_n > KEEP) s_n = KEEP;
   // A new firmware starts a new history: only the restart into it is kept.
   char build[17];
   esp_app_get_elf_sha256(build, sizeof build);
-  if (p.getString("build", "") != build) { s_n = 0; p.putString("build", build); }
+  // A new firmware starts a new history: ordinary restarts are dropped, crashes and
+  // hangs are kept (marked with the firmware they happened on) so one just before an
+  // update isn't lost.
+  if (p.getString("build", "") != build) {
+    int k = 0;
+    for (int i = 0; i < s_n; i++) if (isBad(s_recs[i].reason)) s_recs[k++] = s_recs[i];
+    s_n = k;
+    p.putString("build", build);
+  }
   memmove(&s_recs[1], &s_recs[0], sizeof(Rec) * (KEEP - 1));
   s_recs[0] = now;
   if (s_n < KEEP) s_n++;
@@ -189,9 +211,8 @@ String json() {
     const Rec &r = s_recs[i];
     if (i) j += ",";
     j += "{\"why\":\"" + String(reasonText(r.reason, r.why)) + "\",\"bad\":";
-    const bool bad = r.reason == ESP_RST_PANIC || r.reason == ESP_RST_INT_WDT || r.reason == ESP_RST_TASK_WDT ||
-                     r.reason == ESP_RST_WDT || r.reason == ESP_RST_BROWNOUT;
-    j += bad ? "true" : "false";
+    j += isBad(r.reason) ? "true" : "false";
+    if (r.ver[0] && strcmp(r.ver, FW_VERSION) != 0) j += ",\"ver\":\"" + String(r.ver) + "\"";
     if (r.at) j += ",\"at\":" + String(r.at);
     if (r.crash[0]) {
       String c = r.crash; c.replace("\\", "/"); c.replace("\"", "'");
