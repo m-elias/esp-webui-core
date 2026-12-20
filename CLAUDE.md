@@ -31,3 +31,8 @@ several ESP32 projects (each holds it as a git submodule in `src/webui`).
 
 - ESP32 core 4.0.0 (`core-version.txt`). `NetworkClient`/`WiFiClient::setTimeout`
   takes milliseconds in this core.
+- Web sockets (ESPAsyncWebServer): the server calls a web socket's event handler while
+  holding its own client-list lock. So never call the web socket (`ws.client`, `text`,
+  `close`, `textAll`) while holding a lock of yours that the event handler also takes:
+  copy what you need under your lock, release it, then call the web socket (by client
+  id). Doing it the other way round hung the soundboard (task watchdog on async_tcp).
