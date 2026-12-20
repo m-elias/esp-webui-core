@@ -482,7 +482,7 @@ input::placeholder { color:#6b778a; }
 .touch-button:disabled { opacity:.35; cursor:default; box-shadow:none; transform:none; }
 .touch-button:disabled { background:#2d3848; color:#8794a8; }   /* greyed out */
 /* A Save button with something to save: accent colour, yellow text (see /webui.js). */
-.touch-button.dirty, .touch-button[data-dirty="own"]:not(:disabled) { background:var(--accent-btn); color:#ffd84d; opacity:1; font-weight:600; }
+.touch-button.dirty, .touch-button[data-dirty="own"]:not(:disabled) { background:var(--accent-btn); color:#ffd84d; opacity:1; }
 .toggle-slider { background-color:#4a5567; }
 .info { background:rgba(255,255,255,.08); }
 .ed-note { color:#2ecc71; }

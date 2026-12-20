@@ -773,13 +773,14 @@ function msg(t,ok){
 (function(){
   const fields=c=>[...c.querySelectorAll('input,select,textarea')].filter(e=>e.type!='button');
   const val=e=>e.type=='checkbox'||e.type=='radio'?(e.checked?'1':'0'):e.value;
-  const snap=c=>fields(c).map(val).join('\u0001');
+  // fields, plus which buttons of a segmented choice (.seg) are on
+  const snap=c=>fields(c).map(val).join('\u0001')+'|'+[...c.querySelectorAll('.seg button')].map(b=>b.classList.contains('on')?1:0).join('');
   let pending=null, pendingAt=0;
   const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^Save\b/.test(b.textContent.trim())&&!b.dataset.dirty);
   function set(c,d){ saveBtns(c).forEach(b=>{ b.disabled=!d; b.classList.toggle('dirty',d); }); }
   function check(c){ if(c._wuiBase!=null) set(c,snap(c)!=c._wuiBase); }
   // at the start every such card with fields has nothing to save yet
-  function init(){ document.querySelectorAll('.card').forEach(c=>{ if(!c._wuiInit&&saveBtns(c).length&&fields(c).length){ c._wuiInit=1; set(c,false); } }); }
+  function init(){ document.querySelectorAll('.card').forEach(c=>{ if(!c._wuiInit&&saveBtns(c).length&&(fields(c).length||c.querySelector('.seg'))){ c._wuiInit=1; set(c,false); } }); }
   document.addEventListener('DOMContentLoaded',init); setTimeout(init,0);
   new MutationObserver(()=>init()).observe(document.documentElement,{childList:true,subtree:true});
   function cardOf(e){ const c=e.target.closest&&e.target.closest('.card'); return c&&c._wuiInit?c:null; }
