@@ -41,7 +41,8 @@ shared code, not in one project.
   tapped). The page never scrolls or jumps to show one; pages don't define their own
   `msg()`.
 - **Tabs.** Few enough to fit one row on a phone, with a short label for phones
-  (`WEBUI_TABS`). Browser tabs read `<page> - <device name>`, set in the page head so
+  (`WEBUI_TABS`). Same order on every device: the device's own pages, then Users (if
+  any), Network, Update, and Diagnostics (if any) last. Browser tabs read `<page> - <device name>`, set in the page head so
   the old name never shows.
 
 ## Forms
