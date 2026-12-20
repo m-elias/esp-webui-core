@@ -6,6 +6,7 @@
 #include "eth.h"
 #include "ota.h"
 #include "restarts.h"
+#include "devlog.h"
 #include <esp_flash.h>
 #include "auth.h"
 #include "accounts.h"
@@ -40,7 +41,7 @@ __attribute__((weak)) void appBackup(String &, bool) {}
 __attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
-__attribute__((weak)) void appNote(const String &line) { Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, line.c_str()); }
+__attribute__((weak)) void appNote(const String &) {}
 
 // ---- helpers ----------------------------------------------------------------------
 
@@ -213,8 +214,10 @@ static void lowCheck(AsyncWebServerRequest *r, const char *when) {
   if (!s_lowNoted) s_lowNoted = m;
   if (m + 8192 > s_lowNoted) return;
   s_lowNoted = m;
-  appNote("memory: lowest now " + String(m / 1024) + " KB (free " + String(ESP.getFreeHeap() / 1024) + " KB), " +
-          when + " " + String(r->methodToString()) + " " + r->url());
+  const String line = "lowest now " + String(m / 1024) + " KB (free " + String(ESP.getFreeHeap() / 1024) + " KB), " +
+                     when + " " + String(r->methodToString()) + " " + r->url();
+  devlog::add("memory", line.c_str());
+  appNote("memory: " + line);
 }
 
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
@@ -359,6 +362,8 @@ static String backupJson(bool secrets) {
 
 static void addFirmwareRoutes() {
   s_server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_FIRMWARE_PAGE); });
+  // The device log (Update page)
+  s_server.on("/api/fw/log", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, devlog::json()); });
   // The last crash's full report (core dump), to read with the build's .elf and esp-coredump.
   s_server.on("/api/fw/coredump", HTTP_GET, [](AsyncWebServerRequest *r) {
     size_t addr, size;

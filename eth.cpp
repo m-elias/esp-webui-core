@@ -1,5 +1,6 @@
 // esp-webui-core — wired Ethernet (LAN8720)
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "devlog.h"
 #include "eth.h"
 #include "webui_config.h"
 
@@ -16,7 +17,7 @@ static volatile bool s_link = false, s_ip = false;
 static void logf(const char *fmt, ...) {
   char buf[160];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
-  Serial.printf("[%7.1fs] eth: %s\r\n", millis() / 1000.0, buf);
+  devlog::add("eth", buf);
 }
 
 static void onEvent(arduino_event_id_t ev, arduino_event_info_t) {

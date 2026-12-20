@@ -1,5 +1,6 @@
 // esp-webui-core — web sign-in
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "devlog.h"
 #include "auth.h"
 #include "webui_config.h"
 #include "webui.h"
@@ -60,7 +61,7 @@ static struct {
 static void logf(const char *fmt, ...) {
   char buf[160];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
-  Serial.printf("[%7.1fs] auth: %s\r\n", millis() / 1000.0, buf);
+  devlog::add("auth", buf);
 }
 
 const char *roleName(Role r) {

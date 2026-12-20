@@ -406,7 +406,6 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .strips.cols .fader::before { top:0; bottom:0; left:calc(50% - 4px); width:8px; }
 .strips.cols .fader .fill { left:calc(50% - 4px); width:8px; bottom:0; height:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.cols .fader .knob { left:2px; bottom:calc((100% - var(--k)) * var(--f)); }
-.dirty { color:#e67e22; font-size:.8em; }
 .ip-fields { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }   /* Network > IP address */
 .ip-fields .form-group { min-width:0; }
 .card > .status.warn-box { margin:0 0 12px; font-size:15px; text-align:left; }

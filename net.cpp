@@ -35,6 +35,7 @@
 //    every minute and move to an AP that is clearly stronger (roaming; the
 //    ESP32 doesn't do this on its own).
 
+#include "devlog.h"
 #include "net.h"
 #include <mutex>
 #include "eth.h"
@@ -113,7 +114,7 @@ static const String &curPass() { return s_active && s_ssid2.length() ? s_pass2 :
 static void logf(const char *fmt, ...) {
   char buf[160];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
-  Serial.printf("[%7.1fs] wifi: %s\r\n", millis() / 1000.0, buf);
+  devlog::add("wifi", buf);
 }
 
 static void startMdns() {

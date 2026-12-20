@@ -1,4 +1,5 @@
 #include "restarts.h"
+#include "devlog.h"
 #include <Preferences.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -129,7 +130,7 @@ static void readCrash(Rec &r) {
     }
     if (sm->exc_bt_info.corrupted) c += " (cut)";
     strlcpy(r.crash, c.c_str(), sizeof r.crash);
-    Serial.printf("[%7.1fs] crash report: %s\r\n", millis() / 1000.0, r.crash);
+    devlog::add("crash report", r.crash);
   }
   free(sm);
 }
@@ -177,9 +178,11 @@ void begin() {
   if (s_n < KEEP) s_n++;
   p.end();
   save();
-  Serial.printf("[%7.1fs] restart: %s", millis() / 1000.0, reasonText(now.reason, now.why));
-  if (now.known) Serial.printf(" after %lu s, lowest free memory %lu bytes", (unsigned long)now.upSec, (unsigned long)now.minHeap);
-  Serial.print("\r\n");
+  { char b[96];
+    if (now.known) snprintf(b, sizeof b, "%s after %lu s, lowest free memory %lu KB", reasonText(now.reason, now.why),
+                            (unsigned long)now.upSec, (unsigned long)(now.minHeap / 1024));
+    else snprintf(b, sizeof b, "%s", reasonText(now.reason, now.why));
+    devlog::add("restart", b); }
   rtcStart();
 }
 

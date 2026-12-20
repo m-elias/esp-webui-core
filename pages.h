@@ -397,6 +397,13 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     <div id="rsList"></div>
     <p class="hint">Since this firmware was installed (the last 5), newest first. Crashes and hangs are marked and kept through updates, with the version they happened on.</p>
   </div>
+
+  <div class="card" id="logCard" style="display:none">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Device log</h2>
+    <div id="logBox" style="font-family:monospace;font-size:12px;max-height:320px;overflow:auto;line-height:1.5;word-break:break-word"></div>
+    <div class="btn-row"><button class="touch-button secondary" onclick="loadLog()">Refresh</button></div>
+    <p class="hint">The device's last notes since it started (Wi-Fi, updates, sign-in, memory), newest at the bottom.</p>
+  </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Install an update</h2>
     <div class="form-group">
@@ -441,6 +448,13 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
 <script>
 const $=id=>document.getElementById(id);
 let info=null, busy=false;
+async function loadLog(){        // the device log card (when the project keeps one)
+  try{ const l=await (await fetch('/api/fw/log',{cache:'no-store'})).json();
+    const box=$('logBox');
+    box.innerHTML=l.map(e=>'<div><span class="hint">'+upFor(e[0])+'</span> '+String(e[1]).replace(/[<&]/g,c=>c=='<'?'&lt;':'&amp;')+'</div>').join('')||'<span class="hint">Nothing yet.</span>';
+    box.scrollTop=box.scrollHeight;
+  }catch(e){}
+}
 async function load(){
   try{
     const f=await (await fetch('/api/fw',{cache:'no-store'})).json();
@@ -453,6 +467,7 @@ function render(f){
     wuiTiles.fill('/api/fw',f);
     const kb=b=>Math.round(b/1024)+' KB';
     const when=t=>new Date(t*1000).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    if(f.log&&$('logCard').style.display=='none'){ $('logCard').style.display=''; loadLog(); }
     const dl=f.coredump?'<p class="hint" style="margin:-4px 0 8px"><a href="/api/fw/coredump">Download the full report of the last crash</a> ('+kb(f.coredump)+')</p>':'';
     if(f.restarts) $('rsList').innerHTML=f.restarts.map(r=>'<div class="status-item"><span>'+
       (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+(r.ver?' <span class="hint">on '+fwv(r.ver)+'</span>':'')+'</span><span>'+(r.at?when(r.at):'')+'</span></div>'+
@@ -776,7 +791,8 @@ function msg(t,ok){
   // fields, plus which buttons of a segmented choice (.seg) are on
   const snap=c=>fields(c).map(val).join('\u0001')+'|'+[...c.querySelectorAll('.seg button')].map(b=>b.classList.contains('on')?1:0).join('');
   let pending=null, pendingAt=0;
-  const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^Save\b/.test(b.textContent.trim())&&!b.dataset.dirty);
+  // "Save…", "Upload & install", "Change … password": nothing to do until something is entered
+  const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^(Save\b|Upload\b|Change .*password)/.test(b.textContent.trim())&&!b.dataset.dirty);
   function set(c,d){ saveBtns(c).forEach(b=>{ b.disabled=!d; b.classList.toggle('dirty',d); }); }
   function check(c){ if(c._wuiBase!=null) set(c,snap(c)!=c._wuiBase); }
   // at the start every such card with fields has nothing to save yet
@@ -788,7 +804,10 @@ function msg(t,ok){
   ['pointerdown','focusin','keydown'].forEach(t=>document.addEventListener(t,e=>{
     const c=cardOf(e); if(c&&c._wuiBase==null) c._wuiBase=snap(c);
   },true));
-  ['input','change','click'].forEach(t=>document.addEventListener(t,e=>{ const c=cardOf(e); if(c) setTimeout(()=>check(c),0); }));
+  ['input','change','click'].forEach(t=>document.addEventListener(t,e=>{ const c=cardOf(e); if(!c) return;
+    // a file picked without a touch first (e.g. dropped in): before it, no file was picked
+    if(c._wuiBase==null&&e.target.type=='file'){ const f=e.target; c._wuiBase=fields(c).map(x=>x===f?'':val(x)).join('\u0001')+snap(c).slice(snap(c).lastIndexOf('|')); }
+    setTimeout(()=>check(c),0); }));
   document.addEventListener('click',e=>{
     const b=e.target.closest&&e.target.closest('button'); if(!b) return;
     const c=b.closest('.card');

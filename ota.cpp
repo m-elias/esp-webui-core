@@ -11,6 +11,7 @@
 //  - If it crashes, hangs (watchdog) or is reset before that, the
 //    bootloader marks it bad and boots the previous firmware.
 
+#include "devlog.h"
 #include "ota.h"
 #include "restarts.h"
 #include "webui.h"
@@ -88,7 +89,7 @@ static void setSlotVersion(const char *label, const String &v) {
 static void logf(const char *fmt, ...) {
   char buf[160];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
-  Serial.printf("[%7.1fs] ota: %s\r\n", millis() / 1000.0, buf);
+  devlog::add("ota", buf);
 }
 
 static const char *stateName(esp_ota_img_states_t s) {
@@ -255,6 +256,7 @@ String infoJson() {
   j += "\"chip\":\"" + String(ESP.getChipModel()) + "\",";
   j += "\"uptime\":" + String((uint32_t)(esp_timer_get_time() / 1000000)) + ",";   // seconds since start
   j += restarts::json() + ",";
+  j += "\"log\":" + String(devlog::on() ? "true" : "false") + ",";
   j += "\"pendingVerify\":" + String(s_pendingVerify ? "true" : "false") + ",";
   j += "\"running\":" + slotJson(running) + ",";
   j += "\"other\":" + slotJson(other);

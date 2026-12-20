@@ -27,6 +27,11 @@
 #define WEBUI_ETH 0
 #endif
 
+// Device log on the Update page: how many lines (0 = off, e.g. a project with its own log page).
+#ifndef WEBUI_LOG_LINES
+#define WEBUI_LOG_LINES 40
+#endif
+
 #ifndef WEBUI_ACCENT
 #define WEBUI_ACCENT "#4a8fcc"      // default accent colour (Settings > Appearance)
 #endif
