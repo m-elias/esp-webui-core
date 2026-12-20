@@ -45,10 +45,12 @@ shared code, not in one project.
 
 - **Save per part.** Each part that can be changed on its own (a card, or an item in
   a list) has its own Save button beside it (in a list: Save and Remove together).
-  A "Not saved" badge (or "New, not saved") shows just below that Save button until
-  it is. This is automatic (/webui.js) for every card whose button starts with
-  "Save"; a page that tracks it itself (lists of items, a Save button that is only
-  enabled when there's something to save) marks its buttons `data-dirty="own"`. Saving one part never
+  The Save button is greyed out until there is a change to save; then it shows in the
+  accent colour with yellow text. This is automatic (/webui.js) for every card whose
+  button starts with "Save"; a page that tracks it itself (lists of items) enables
+  the button only when there's something to save and marks it `data-dirty="own"`,
+  which gives it the same look. A "Save…" button that isn't a settings save (save a
+  picture, save a snapshot) is marked `data-dirty="off"`. No separate "Not saved" badge. Saving one part never
   saves or throws away unsaved changes in another.
 - **Pick-and-go settings save themselves.** A single choice such as a drop-down
   (time zone) saves when it's picked, with a "Saved when you pick it." hint.
