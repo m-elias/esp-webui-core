@@ -9,6 +9,7 @@ namespace restarts {
 void begin();                  // once, first thing in webui::begin()
 void loop();                   // keeps the running figures in memory that survives a restart
 void because(const char *why); // say why, just before a planned restart ("update", ...)
-String json();                 // "heap":{...},"restarts":[...] (no braces)
+String json();
+bool dump(size_t &addr, size_t &size);   // the last full crash report in flash (core dump)                 // "heap":{...},"restarts":[...] (no braces)
 
 }  // namespace restarts

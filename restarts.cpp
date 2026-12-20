@@ -7,6 +7,8 @@
 #include <esp_sntp.h>
 #include <esp_app_desc.h>
 #include <esp_core_dump.h>
+#include <esp_flash.h>
+#include <esp_crc.h>
 #include <time.h>
 
 #ifndef FW_VERSION
@@ -95,12 +97,28 @@ static const char *reasonText(uint8_t r, const char *why) {
 // The firmware saves a crash report (core dump) to flash when it crashes. Keep the
 // short form of it with this restart, then clear it so it is only reported once.
 static void readCrash(Rec &r) {
-  if (esp_core_dump_image_check() != ESP_OK) return;
+  size_t addr = 0, size = 0;
+  if (esp_core_dump_image_check() != ESP_OK || esp_core_dump_image_get(&addr, &size) != ESP_OK) return;
+  // The full report stays in flash (for /api/fw/coredump) until the next crash
+  // replaces it; remember which one this is so it is added to the record only once.
+  uint8_t head[32] = {};
+  esp_flash_read(NULL, head, addr, sizeof head);
+  char id[24];
+  snprintf(id, sizeof id, "%u-%08lx", (unsigned)size, (unsigned long)esp_crc32_le(0, head, sizeof head));
+  Preferences p;
+  p.begin("wuirst", false);
+  const bool seen = p.getString("dump", "") == id;
+  if (!seen) p.putString("dump", id);
+  p.end();
+  if (seen) return;
   esp_core_dump_summary_t *sm = (esp_core_dump_summary_t *)calloc(1, sizeof(esp_core_dump_summary_t));
   if (sm && esp_core_dump_get_summary(sm) == ESP_OK) {
-    char reason[64] = "";
+    char reason[256] = "";
     esp_core_dump_get_panic_reason(reason, sizeof reason);
-    String c = String(reason[0] ? reason : "crash") + " | task " + String(sm->exc_task) + " | ";
+    String why = reason[0] ? reason : "crash";
+    why.replace("Task watchdog got triggered. The following tasks/users did not reset the watchdog in time:", "Task watchdog:");
+    why.replace("\n", " "); why.replace("\r", ""); why.replace(" - ", " "); why.trim();
+    String c = why + " | task " + String(sm->exc_task) + " | ";
     char a[12];
     snprintf(a, sizeof a, "0x%08lx", (unsigned long)sm->exc_pc);
     c += a;
@@ -114,7 +132,10 @@ static void readCrash(Rec &r) {
     Serial.printf("[%7.1fs] crash report: %s\r\n", millis() / 1000.0, r.crash);
   }
   free(sm);
-  esp_core_dump_image_erase();
+}
+
+bool dump(size_t &addr, size_t &size) {
+  return esp_core_dump_image_check() == ESP_OK && esp_core_dump_image_get(&addr, &size) == ESP_OK;
 }
 
 void begin() {
@@ -206,6 +227,8 @@ String json() {
   String j = "\"heap\":{\"free\":" + String(heap_caps_get_free_size(MALLOC_CAP_DEFAULT)) +
              ",\"min\":" + String(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)) +
              ",\"block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT)) + "},";
+  size_t da, ds;
+  if (dump(da, ds)) j += "\"coredump\":" + String((unsigned)ds) + ",";
   j += "\"restarts\":[";
   for (int i = 0; i < s_n; i++) {
     const Rec &r = s_recs[i];

@@ -6,6 +6,7 @@
 #include "eth.h"
 #include "ota.h"
 #include "restarts.h"
+#include <esp_flash.h>
 #include "auth.h"
 #include "accounts.h"
 #include "styles.h"
@@ -338,6 +339,18 @@ static String backupJson(bool secrets) {
 
 static void addFirmwareRoutes() {
   s_server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_FIRMWARE_PAGE); });
+  // The last crash's full report (core dump), to read with the build's .elf and esp-coredump.
+  s_server.on("/api/fw/coredump", HTTP_GET, [](AsyncWebServerRequest *r) {
+    size_t addr, size;
+    if (!restarts::dump(addr, size)) { r->send(404, "text/plain", "No crash report stored."); return; }
+    AsyncWebServerResponse *res = r->beginResponse("application/octet-stream", size,
+      [addr, size](uint8_t *buf, size_t max, size_t index) -> size_t {
+        size_t n = size - index; if (n > max) n = max; if (n > 1024) n = 1024;
+        return esp_flash_read(NULL, buf, addr + index, n) == ESP_OK ? n : 0;
+      });
+    res->addHeader("Content-Disposition", "attachment; filename=\"crash-report-" FW_VERSION ".bin\"");
+    r->send(res);
+  });
   s_server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, ota::infoJson()); });
   s_server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
     String e = ota::rollBackNow();
