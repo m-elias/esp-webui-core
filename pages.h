@@ -681,14 +681,26 @@ names().then(()=>$('pw').focus());
 // scroll kept on Back, the signal bar, and the shared cards' code (wui).
 const char WEBUI_JS[] PROGMEM = R"rawliteral(
 var quietLost=false;
-function lostContact(on){let b=document.getElementById('lostBanner');if(!on&&!b)return;
+/* "Lost contact" banner: only when requests keep failing for 3 s (one refused request,
+   e.g. while the device is busy serving a page, or one cut off by leaving the page,
+   isn't lost contact). */
+var wuiLeaving=false;addEventListener('pagehide',()=>{wuiLeaving=true;});addEventListener('beforeunload',()=>{wuiLeaving=true;});
+function lostContact(on){let b=document.getElementById('lostBanner');clearTimeout(lostContact.t);
+if(on){if(wuiLeaving||quietLost)return;lostContact.t=setTimeout(()=>{if(wuiLeaving)return;
 if(!b){b=document.createElement('div');b.id='lostBanner';b.className='status error';
 b.style.cssText='position:sticky;top:0;z-index:9';
 b.textContent='Lost contact with the device. Retrying\u2026';document.body.prepend(b);}
-b.style.display=on&&!quietLost?'block':'none';}
+b.style.display='block';},3000);return;}
+if(b)b.style.display='none';}
 {const f=window.fetch;window.fetch=async(u,o={})=>{
 if(!o.signal)o={...o,signal:AbortSignal.timeout(6000)};let r;
-try{r=await f(u,o);}catch(e){lostContact(true);throw e;}lostContact(false);
+const get=!o.method||o.method=='GET';
+try{r=await f(u,o);}catch(e){
+  /* a read that was refused (not timed out): try once more, the device may just be busy */
+  if(get&&!wuiLeaving&&e.name!='TimeoutError'&&e.name!='AbortError'){await new Promise(z=>setTimeout(z,400));
+    try{r=await f(u,{...o,signal:AbortSignal.timeout(6000)});}catch(e2){lostContact(true);throw e2;}}
+  else{lostContact(true);throw e;}}
+lostContact(false);
 if(r.status==401&&!location.pathname.startsWith('/login'))
 location.href='/login?next='+encodeURIComponent(location.pathname);return r;};
 document.addEventListener('keydown',e=>{const t=e.target;
@@ -891,7 +903,7 @@ const wuiTiles=(function(){
   }
   let rt; window.addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>document.querySelectorAll('.status-item[data-tile].tb').forEach(fit),150); });
   // ---- the pinned strip (nav.js gives it its element) ----
-  let bar=null, timer=null, lost=false;
+  let bar=null, timer=null, lost=false, fails=0;
   function render(){
     if(!bar) return;
     const order=Object.keys(D), p=pins().filter(k=>D[k]).sort((a,b)=>order.indexOf(a)-order.indexOf(b));
@@ -911,12 +923,14 @@ const wuiTiles=(function(){
     await Promise.all([...need].map(async s=>{
       try{ const r=await fetch(s,{cache:'no-store'}); if(!r.ok) throw 0; fill(s,await r.json()); }catch(e){ bad=true; }
     }));
-    if(bad!==lost){ lost=bad; render(); }
+    fails=bad?fails+1:0;               // "No answer" only after two missed rounds in a row
+    const l=fails>=2; if(l!==lost){ lost=l; render(); }
   }
   function showBar(el){
     bar=el; clearInterval(timer);
     if(!el) return;
-    render(); tick(); timer=setInterval(()=>{ if(pins().length) tick(); },3000);
+    render(); setTimeout(tick,1200);   // let the page's own requests go first
+    timer=setInterval(()=>{ if(pins().length) tick(); },3000);
   }
   document.addEventListener('DOMContentLoaded',build);
   return {def, fill, showBar, pins};
