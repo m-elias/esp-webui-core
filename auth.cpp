@@ -44,8 +44,8 @@ static bool     s_sessDirty = false;
 static String   s_adminHash;
 // Wrong-password counters: one per account, the last for admin / unknown names,
 // so one person's typos never lock out everyone else.
-static int      s_fails[users::MAX + 1];
-static uint32_t s_lockUntil[users::MAX + 1];
+static int      s_fails[users::MAX + 2];        // musicians, then admin, then unknown names
+static uint32_t s_lockUntil[users::MAX + 2];
 
 static volatile int s_buttonStage = 0;
 
@@ -194,7 +194,13 @@ void begin() {
   s_adminHash = prefs.getString("admin", "");
   if (prefs.getBytes("sess", s_sess, sizeof(s_sess)) != sizeof(s_sess)) memset(s_sess, 0, sizeof(s_sess));
   for (auto &s : s_sess) s.tok[32] = 0;
-  configTime(0, 0, "pool.ntp.org", "time.google.com");   // for session expiry
+  {   // the clock, for session expiry. configTime() also resets the time zone to UTC:
+      // put back whatever zone the project set before this.
+    const char *tz = getenv("TZ");
+    const String keep = tz ? tz : "";
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    if (keep.length()) { setenv("TZ", keep.c_str(), 1); tzset(); }
+  }
   logf("%s; %d signed-in device(s)",
        s_adminHash.length() ? "admin password set" : "FIRST RUN: no admin password yet", sessionCount());
 }
@@ -326,7 +332,9 @@ String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res
   String name = nameIn; name.trim();
   const bool asAdmin = name.isEmpty() || name.equalsIgnoreCase("admin");
   const int slot = asAdmin ? -1 : users::find(name);
-  const int k = slot >= 0 ? slot : users::MAX;   // which wrong-password counter
+  // which wrong-password counter: a musician's own, admin's own, or one for unknown
+  // names (so mistyped names never pause the admin's sign-in)
+  const int k = slot >= 0 ? slot : asAdmin ? users::MAX : users::MAX + 1;
   String admin;
   {
     std::lock_guard<std::mutex> lk(mtx);

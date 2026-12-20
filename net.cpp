@@ -36,6 +36,7 @@
 //    ESP32 doesn't do this on its own).
 
 #include "net.h"
+#include <mutex>
 #include "eth.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
@@ -86,6 +87,11 @@ static bool        s_wifiStarted = false;// the station (or hotspot) has been st
 static volatile bool s_pendingConnect = false, s_pendingForget = false, s_pendingHost = false;
 static volatile bool s_pendingBackup = false, s_pendingForgetBackup = false;
 static String        s_newSsid, s_newPass, s_newHost, s_newSsid2, s_newPass2;
+// The request*() and setHostname() calls come from the web server's task, the loop
+// reads them: s_reqMtx keeps a String from being read while it is being written.
+static std::mutex    s_reqMtx;
+static volatile bool s_wantScan = false;          // a page asked for a scan: started by the loop
+static volatile bool s_scanRefused = false;       // ... and the radio said no
 
 // Fixed addresses: two Wi-Fi networks (the main and the backup, by name) and Ethernet.
 // Addresses are as IPAddress casts them (network byte order); ip 0 = automatic.
@@ -308,6 +314,17 @@ static void leaveEthernet(uint32_t now) {
 }
 
 static void applyPending() {
+  if (s_wantScan) {
+    s_wantScan = false;
+    if (WiFi.scanComplete() == WIFI_SCAN_FAILED) {
+      // In hotspot mode the radio may be busy trying the saved network, and it
+      // can't scan while joining: stop that attempt (the hotspot stays up; the
+      // background retry starts again later).
+      if (s_hotspotUp && !WiFi.isConnected()) WiFi.disconnect(false);
+      if (!(WiFi.getMode() & WIFI_STA)) WiFi.mode(s_hotspotUp ? WIFI_AP_STA : WIFI_STA);
+      if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) { logf("scan refused by the radio"); s_scanRefused = true; }
+    }
+  }
   if (s_pendingIp) {
     s_pendingIp = false;
     const bool rejoin = s_pendingRejoin; s_pendingRejoin = false;
@@ -321,7 +338,7 @@ static void applyPending() {
   }
   if (s_pendingHost) {
     s_pendingHost = false;
-    s_host = s_newHost;
+    { std::lock_guard<std::mutex> lk(s_reqMtx); s_host = s_newHost; }
     prefs.putString("host", s_host);
     WiFi.setHostname(s_host.c_str());
     eth::setHostname(s_host.c_str());
@@ -356,8 +373,10 @@ static void applyPending() {
   }
   if (s_pendingBackup) {
     s_pendingBackup = false;
-    if (s_newPass2.isEmpty() && s_newSsid2 == s_ssid2) s_newPass2 = s_pass2;   // keep saved password
-    s_ssid2 = s_newSsid2; s_pass2 = s_newPass2;
+    String ns, np;
+    { std::lock_guard<std::mutex> lk(s_reqMtx); ns = s_newSsid2; np = s_newPass2; }
+    if (np.isEmpty() && ns == s_ssid2) np = s_pass2;   // keep saved password
+    s_ssid2 = ns; s_pass2 = np;
     prefs.putString("ssid2", s_ssid2);
     prefs.putString("pass2", s_pass2);
     logf("backup network \"%s\" saved", s_ssid2.c_str());
@@ -368,8 +387,10 @@ static void applyPending() {
   }
   if (s_pendingConnect) {
     s_pendingConnect = false;
-    if (s_newPass.isEmpty() && s_newSsid == s_ssid) s_newPass = s_pass;  // keep saved password
-    s_ssid = s_newSsid; s_pass = s_newPass;
+    String ns, np;
+    { std::lock_guard<std::mutex> lk(s_reqMtx); ns = s_newSsid; np = s_newPass; }
+    if (np.isEmpty() && ns == s_ssid) np = s_pass;  // keep saved password
+    s_ssid = ns; s_pass = np;
     prefs.putString("ssid", s_ssid);
     prefs.putString("pass", s_pass);
     if (s_mode == Mode::Ethernet) {      // saved for when Ethernet is down
@@ -603,10 +624,12 @@ int hotspotClosesIn() {
 }
 
 void requestConnect(const String &ssid, const String &pass) {
+  std::lock_guard<std::mutex> lk(s_reqMtx);
   s_newSsid = ssid; s_newPass = pass; s_pendingConnect = true;
 }
 void requestForget() { s_pendingForget = true; }
 void requestBackup(const String &ssid, const String &pass) {
+  std::lock_guard<std::mutex> lk(s_reqMtx);
   s_newSsid2 = ssid; s_newPass2 = pass; s_pendingBackup = true;
 }
 void requestForgetBackup() { s_pendingForgetBackup = true; }
@@ -618,6 +641,7 @@ bool setHostname(const String &name) {
     if (!(isalnum((unsigned char)c) || c == '-')) return false;
   }
   if (name[0] == '-' || name[name.length() - 1] == '-') return false;
+  std::lock_guard<std::mutex> lk(s_reqMtx);
   s_newHost = name; s_newHost.toLowerCase(); s_pendingHost = true;
   return true;
 }
@@ -642,16 +666,10 @@ String jsonEscape(const String &s) {
 String scanJson() {
   if (s_roamScan) return "{\"scanning\":true}";   // roaming check in progress; results next time
   int n = WiFi.scanComplete();
-  if (n == WIFI_SCAN_FAILED) {             // not started yet
-    // In hotspot mode the radio may be busy trying the saved network, and it
-    // can't scan while joining: stop that attempt (the hotspot stays up; the
-    // background retry starts again later).
-    if (s_hotspotUp && !WiFi.isConnected()) WiFi.disconnect(false);
-    if (!(WiFi.getMode() & WIFI_STA)) WiFi.mode(s_hotspotUp ? WIFI_AP_STA : WIFI_STA);
-    if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) {
-      logf("scan refused by the radio");
-      return "{\"error\":\"The device couldn't scan just now. Try again in a few seconds.\"}";
-    }
+  if (n == WIFI_SCAN_FAILED) {             // not started yet: the loop starts it (radio calls stay on one task)
+    if (s_scanRefused) { s_scanRefused = false;
+      return "{\"error\":\"The device couldn't scan just now. Try again in a few seconds.\"}"; }
+    s_wantScan = true;
     return "{\"scanning\":true}";
   }
   if (n == WIFI_SCAN_RUNNING) return "{\"scanning\":true}";

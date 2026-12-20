@@ -643,7 +643,7 @@ async function ask(){
   };
   tick();
 }
-const next=(q.get('next')||'/').startsWith('/')?(q.get('next')||'/'):'/';
+const nx=q.get('next')||'/', next=/^\/(?![\/\\])/.test(nx)?nx:'/';   // only a page on this device (not //other.site)
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 function who(){ return $('whoG').style.display=='none'?'admin':$('who').value; }
 function hint(){
