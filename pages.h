@@ -801,6 +801,58 @@ function msg(t,ok){
   };
 })();
 
+// ---- Card layout (.cards) ----
+// Cards go left to right, each into the shortest column, so order reads across like a
+// page and short and tall cards leave no gaps. Which column a card is in is only worked
+// out when the page opens, the width changes, or cards are added or removed; a card
+// that grows or shrinks (a list getting longer) only moves the cards below it in its
+// own column, so nothing jumps sideways while someone is editing. One column (phones):
+// normal flow, nothing positioned. Without script: CSS columns.
+(function(){
+  const GAP=15, MIN=400;
+  const cardsOf=box=>{ const out=[]; for(const e of box.children){
+      if(getComputedStyle(e).display=='contents') out.push(...[...e.children].filter(x=>x.classList.contains('card')||x.classList.contains('info')));
+      else out.push(e); }
+    return out.filter(e=>getComputedStyle(e).display!='none'); };
+  function clear(box){ box.classList.remove('placed'); box.style.height='';
+    box.querySelectorAll('.card,.info').forEach(c=>{ c.style.position=c.style.left=c.style.top=c.style.width=''; }); }
+  function assign(box){
+    const w=box.clientWidth, n=Math.max(1,Math.floor((w+GAP)/(MIN+GAP)));
+    box._n=n;
+    if(n<2){ clear(box); box._cards=null; return; }
+    box.classList.add('placed');
+    const cw=(w-GAP*(n-1))/n, h=new Array(n).fill(0), cards=cardsOf(box);
+    cards.forEach(c=>{ c.style.position='absolute'; c.style.width=cw+'px';
+      let k=0; for(let i=1;i<n;i++) if(h[i]<h[k]-1) k=i;
+      c._col=k; h[k]+=c.offsetHeight+GAP; });
+    box._cw=cw; box._cards=cards; stack(box);
+  }
+  function stack(box){
+    if(!box._cards) return;
+    const n=box._n, cw=box._cw, top=new Array(n).fill(0);
+    box._cards.forEach(c=>{ const k=c._col; c.style.left=(k*(cw+GAP))+'px'; c.style.top=top[k]+'px'; top[k]+=c.offsetHeight+GAP; });
+    box.style.height=Math.max(0,Math.max(...top)-GAP)+'px';
+  }
+  // a card shown or hidden since the last placing (our own style changes don't count)
+  const shown=box=>{ const now=cardsOf(box), was=box._cards||[]; return now.length!=was.length||now.some((c,i)=>c!==was[i]); };
+  const boxes=new Set(); let raf=0;
+  const later=f=>{ cancelAnimationFrame(raf); raf=requestAnimationFrame(f); };
+  const ro=new ResizeObserver(()=>later(()=>boxes.forEach(stack)));
+  function watch(box){
+    if(boxes.has(box)) return; boxes.add(box);
+    let w=box.clientWidth;
+    new ResizeObserver(()=>{ if(Math.abs(box.clientWidth-w)>1){ w=box.clientWidth; later(()=>{ assign(box); box.querySelectorAll('.card,.info').forEach(c=>ro.observe(c)); }); } }).observe(box);
+    new MutationObserver(ms=>{ if(ms.some(m=>m.type=='childList'&&[...m.addedNodes,...m.removedNodes].some(x=>x.nodeType==1&&(x.matches('.card,.info')||x.querySelector&&x.querySelector('.card'))))
+        ||(ms.some(m=>m.type=='attributes')&&shown(box))){
+        later(()=>{ assign(box); box.querySelectorAll('.card,.info').forEach(c=>ro.observe(c)); }); } })
+      .observe(box,{childList:true,subtree:true,attributes:true,attributeFilter:['style','hidden','class']});
+    assign(box); box.querySelectorAll('.card,.info').forEach(c=>ro.observe(c));
+  }
+  function init(){ document.querySelectorAll('.cards').forEach(watch); }
+  document.addEventListener('DOMContentLoaded',init);
+  addEventListener('load',()=>boxes.forEach(assign));   // fonts and pictures in: place once more
+})();
+
 // ---- Info tiles you can pin ----
 // A page places <div class="status-item" data-tile="key"></div> in a .tiles group and,
 // after fetching the tile's source, calls wuiTiles.fill(src, data). The label, the value

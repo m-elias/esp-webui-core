@@ -525,6 +525,10 @@ select { padding-right:48px; cursor:pointer;
 @media (min-width:1400px) { .container { max-width:1340px; } }
 .cards > .card, .cards > * > .card, .cards > .info { break-inside:avoid; margin:0 0 15px; }
 .cards > .card:first-child { margin-top:0; }
+/* Placed by /webui.js (two or more columns): cards positioned left to right into the
+   shortest column. */
+.cards.placed { columns:auto; position:relative; }
+.cards.placed > .card, .cards.placed > * > .card, .cards.placed > .info { margin:0; }
 .card-cols > .card { flex:1 1 300px; margin:0; min-width:0; }
 /* A column of cards inside a row (e.g. two short cards beside a tall one) */
 .card-cols > .col { flex:1 1 300px; display:flex; flex-direction:column; gap:15px; min-width:0; }
