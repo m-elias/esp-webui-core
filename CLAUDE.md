@@ -35,4 +35,6 @@ several ESP32 projects (each holds it as a git submodule in `src/webui`).
   holding its own client-list lock. So never call the web socket (`ws.client`, `text`,
   `close`, `textAll`) while holding a lock of yours that the event handler also takes:
   copy what you need under your lock, release it, then call the web socket (by client
-  id). Doing it the other way round hung the soundboard (task watchdog on async_tcp).
+  id). `close()` can run the disconnect event straight away in your own task, so a
+  plain (non-recursive) mutex held around it deadlocks that task, and async_tcp then
+  waits on the list lock: that hung the soundboard (task watchdog on async_tcp).
