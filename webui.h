@@ -61,6 +61,8 @@ void appSignedOut(int user);                      // sign-out: close live connec
 // Writing flash stalls PSRAM, so a screen fed from PSRAM (RGB panels) can scramble
 // while an upload runs: blank it on true, bring it back on false.
 void appUpdating(bool on);
+// A line for the project's own log (e.g. Diagnostics); default: serial only.
+void appNote(const String &line);
 const AppIcons *appIcons();                       // the project's icons (default: none)
 void appBeforeRestart();                          // just before any restart the library does (update,
                                                   // Wi-Fi change, restart button, factory reset): e.g.

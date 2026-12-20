@@ -40,6 +40,7 @@ __attribute__((weak)) void appBackup(String &, bool) {}
 __attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
+__attribute__((weak)) void appNote(const String &line) { Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, line.c_str()); }
 
 // ---- helpers ----------------------------------------------------------------------
 
@@ -203,7 +204,26 @@ static Need needFor(const String &url) {
 }
 
 // Checks every request; calls next() only if this browser may see it.
+// Memory: whenever the lowest free memory so far drops by 8 KB or more, note which
+// request was being handled (or had just been), so a sudden drop can be traced.
+static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next);
+static uint32_t s_lowNoted = 0;
+static void lowCheck(AsyncWebServerRequest *r, const char *when) {
+  const uint32_t m = ESP.getMinFreeHeap();
+  if (!s_lowNoted) s_lowNoted = m;
+  if (m + 8192 > s_lowNoted) return;
+  s_lowNoted = m;
+  appNote("memory: lowest now " + String(m / 1024) + " KB (free " + String(ESP.getFreeHeap() / 1024) + " KB), " +
+          when + " " + String(r->methodToString()) + " " + r->url());
+}
+
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
+  lowCheck(r, "before");
+  guardInner(r, next);
+  lowCheck(r, "during");
+}
+
+static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next) {
   const String url = r->url();
   const Need need = needFor(url);
   if (need == Need::Public) { next(); return; }
