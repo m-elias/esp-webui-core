@@ -485,10 +485,10 @@ function render(f){
 }
 function done(text,ok){
   msg(text,ok); busy=false; quietLost=false;
-  $('progWrap').style.display='none'; $('progText').textContent='';
+  $('progWrap').style.display='none'; $('progText').textContent=''; $('upBtn').removeAttribute('data-busy');
   // installed: clear the chosen file, so the button greys until another is picked;
   // failed: keep it, ready to try again
-  if(ok){ $('file').value=''; if(window.wuiClean) wuiClean($('file')); else $('upBtn').disabled=false; }
+  if(ok){ $('file').value=''; $('fileName').textContent='No file chosen'; if(window.wuiClean) wuiClean($('file')); else $('upBtn').disabled=false; }
   else $('upBtn').disabled=false;
   load();
 }
@@ -535,7 +535,7 @@ async function upload(){
   const fd=new FormData(); fd.append('firmware',f,f.name);
   const x=new XMLHttpRequest();
   x.open('POST','/api/fw/upload');
-  $('upBtn').disabled=true; busy=true; $('progWrap').style.display='block'; $('bar').style.width='0%';
+  $('upBtn').disabled=true; $('upBtn').setAttribute('data-busy',''); $('upBtn').classList.remove('dirty'); busy=true; $('progWrap').style.display='block'; $('bar').style.width='0%';
   $('msg').style.display='none';
   x.upload.onprogress=e=>{ if(e.lengthComputable){const p=Math.round(e.loaded*100/e.total);
     $('bar').style.width=p+'%'; $('progText').textContent='Uploading… '+p+'%';}};
@@ -798,7 +798,8 @@ function msg(t,ok){
   let pending=null, pendingAt=0;
   // "Save…", "Upload & install", "Change … password": nothing to do until something is entered
   const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^(Save\b|Upload\b|Change .*password)/.test(b.textContent.trim())&&!b.dataset.dirty);
-  function set(c,d){ saveBtns(c).forEach(b=>{ b.disabled=!d; b.classList.toggle('dirty',d); }); }
+  // data-busy: the button's own work is still running (an update confirming), so it stays grey
+  function set(c,d){ saveBtns(c).forEach(b=>{ const on=d&&!b.hasAttribute('data-busy'); b.disabled=!on; b.classList.toggle('dirty',on); }); }
   function check(c){ if(c._wuiBase!=null) set(c,snap(c)!=c._wuiBase); }
   // at the start every such card with fields has nothing to save yet
   function init(){ document.querySelectorAll('.card').forEach(c=>{ if(!c._wuiInit&&saveBtns(c).length&&(fields(c).length||c.querySelector('.seg'))){ c._wuiInit=1; set(c,false); } }); }
