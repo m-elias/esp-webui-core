@@ -64,6 +64,13 @@ void appUpdating(bool on);
 // A line for the project's own log (e.g. Diagnostics); it is already on the serial
 // port and in the device log.
 void appNote(const String &line);
+
+// Memory figures for the internal heap that malloc/String/new use (8-bit). Not
+// ESP.getFreeHeap() and friends: those count all internal memory, including memory
+// only code can use, so they read 40-50 KB higher and missed real near-empty dips.
+uint32_t memFree();
+uint32_t memLowest();
+uint32_t memBlock();
 const AppIcons *appIcons();                       // the project's icons (default: none)
 void appBeforeRestart();                          // just before any restart the library does (update,
                                                   // Wi-Fi change, restart button, factory reset): e.g.

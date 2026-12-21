@@ -191,8 +191,8 @@ void loop() {
   s_lastMs = millis();
   if (!rtcValid()) rtcStart();
   s_rtc.upSec = (uint32_t)(esp_timer_get_time() / 1000000);
-  const uint32_t mh = heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT);
-  const uint32_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+  const uint32_t mh = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+  const uint32_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   if (mh < s_rtc.minHeap) s_rtc.minHeap = mh;
   if (lb < s_rtc.minBlock) s_rtc.minBlock = lb;
 
@@ -227,9 +227,9 @@ void because(const char *why) {
 }
 
 String json() {
-  String j = "\"heap\":{\"free\":" + String(heap_caps_get_free_size(MALLOC_CAP_DEFAULT)) +
-             ",\"min\":" + String(heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT)) +
-             ",\"block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT)) + "},";
+  String j = "\"heap\":{\"free\":" + String(heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)) +
+             ",\"min\":" + String(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)) +
+             ",\"block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)) + "},";
   size_t da, ds;
   if (dump(da, ds)) j += "\"coredump\":" + String((unsigned)ds) + ",";
   j += "\"restarts\":[";

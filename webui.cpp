@@ -1,6 +1,7 @@
 // esp-webui-core — the web server, sign-in checks and the shared routes.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "webui.h"
+#include <esp_heap_caps.h>
 #include "webui_config.h"
 #include "net.h"
 #include "eth.h"
@@ -42,6 +43,10 @@ __attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
 __attribute__((weak)) void appNote(const String &) {}
+
+uint32_t memFree()   { return heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL); }
+uint32_t memLowest() { return heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL); }
+uint32_t memBlock()  { return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL); }
 
 // ---- helpers ----------------------------------------------------------------------
 
@@ -148,7 +153,7 @@ static String statusJson() {
        ",\"full\":" + String(eth::fullDuplex() ? "true" : "false") + ",\"mac\":\"" + eth::mac() + "\"},";
   j += "\"closesIn\":" + String(net::hotspotClosesIn()) + ",";
   j += "\"uptime\":" + String(millis() / 1000) + ",";
-  j += "\"heap\":" + String(ESP.getFreeHeap());
+  j += "\"heap\":" + String(memFree());
   appStatus(j);
   return j + "}";
 }
@@ -210,11 +215,11 @@ static Need needFor(const String &url) {
 static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next);
 static uint32_t s_lowNoted = 0;
 static void lowCheck(AsyncWebServerRequest *r, const char *when) {
-  const uint32_t m = ESP.getMinFreeHeap();
+  const uint32_t m = memLowest();
   if (!s_lowNoted) s_lowNoted = m;
   if (m + 8192 > s_lowNoted) return;
   s_lowNoted = m;
-  const String line = "lowest now " + String(m / 1024) + " KB (free " + String(ESP.getFreeHeap() / 1024) + " KB), " +
+  const String line = "lowest now " + String(m / 1024) + " KB (free " + String(memFree() / 1024) + " KB), " +
                      when + " " + String(r->methodToString()) + " " + r->url();
   devlog::add("memory", line.c_str());
   appNote("memory: " + line);
