@@ -485,7 +485,12 @@ function render(f){
 }
 function done(text,ok){
   msg(text,ok); busy=false; quietLost=false;
-  $('progWrap').style.display='none'; $('progText').textContent=''; $('upBtn').disabled=false; load();
+  $('progWrap').style.display='none'; $('progText').textContent='';
+  // installed: clear the chosen file, so the button greys until another is picked;
+  // failed: keep it, ready to try again
+  if(ok){ $('file').value=''; if(window.wuiClean) wuiClean($('file')); else $('upBtn').disabled=false; }
+  else $('upBtn').disabled=false;
+  load();
 }
 // Follow an update or switch-back through the restart and, for a new
 // install, through the 30 s confirmation (or the automatic rollback).
@@ -814,6 +819,9 @@ function msg(t,ok){
     if(c&&saveBtns(c).includes(b)){ pending=c; pendingAt=Date.now(); }
   },true);
   // a green message soon after a Save press: that card is saved
+  // a page that finished saving on its own (e.g. an update that took a minute): its
+  // card now has nothing to save
+  window.wuiClean=el=>{ const c=el.closest&&el.closest('.card'); if(c&&c._wuiInit){ c._wuiBase=snap(c); check(c); } };
   window.wuiSaved=ok=>{
     if(ok&&pending&&Date.now()-pendingAt<15000){ pending._wuiBase=snap(pending); check(pending); }
     pending=null;

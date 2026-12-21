@@ -149,6 +149,14 @@ void begin() {
     now.minHeap = s_rtc.minHeap;
     now.minBlock = s_rtc.minBlock;
     if (reason == ESP_RST_SW) memcpy(now.why, s_rtc.why, sizeof now.why - 1);
+    // A planned restart (update, restart button…) that the chip finished with its
+    // watchdog reset instead of a clean one (the S3 can, with its screen running): still
+    // the planned restart, not a hang.
+    else if (reason == ESP_RST_WDT && s_rtc.why[0]) {
+      now.reason = ESP_RST_SW;
+      memcpy(now.why, s_rtc.why, sizeof now.why - 1);
+      devlog::add("restart", "planned restart finished by the watchdog reset");
+    }
     memcpy(now.ver, s_rtc.ver, sizeof now.ver - 1);
   }
   if (rtcValid() && s_rtc.epoch >= CLOCK_OK) now.at = s_rtc.epoch;   // last second the old run knew the time
