@@ -644,6 +644,7 @@ if()rawliteral" WEBUI_STR(WEBUI_APPROVAL) R"rawliteral() $('apprCard').style.dis
 let waiting=false;
 async function ask(){
   if(waiting) return;
+  const m=$('msg'); if(m) m.style.display='none';      // an earlier "not approved" goes away
   const r=await fetch('/api/login/approve',{method:'POST'});
   if(!r.ok){ msg(await r.text(),false); return; }
   const {id}=await r.json();
