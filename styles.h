@@ -480,8 +480,10 @@ input::placeholder { color:#6b778a; }
 /* Nothing to do: clearly greyed, not just another grey button */
 .touch-button:disabled { opacity:.35; cursor:default; box-shadow:none; transform:none; }
 .touch-button:disabled { background:#2d3848; color:#8794a8; }   /* greyed out */
-/* A Save button with something to save: accent colour, yellow text (see /webui.js). */
-.touch-button.dirty, .touch-button[data-dirty="own"]:not(:disabled) { background:var(--accent-btn); color:#ffd84d; opacity:1; }
+/* A Save button with something to save: accent colour and a thin light ring just inside
+   its edge (see /webui.js). An inset shadow takes no space, so nothing moves. */
+.touch-button.dirty, .touch-button[data-dirty="own"]:not(:disabled) { background:var(--accent-btn); opacity:1;
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.75); }
 .toggle-slider { background-color:#4a5567; }
 .info { background:rgba(255,255,255,.08); }
 .ed-note { color:#2ecc71; }

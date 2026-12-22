@@ -50,7 +50,8 @@ shared code, not in one project.
 - **Save per part.** Each part that can be changed on its own (a card, or an item in
   a list) has its own Save button beside it (in a list: Save and Remove together).
   The Save button is greyed out until there is a change to save; then it shows in the
-  accent colour with yellow text. This is automatic (/webui.js) for every card whose
+  accent colour with a thin light ring just inside its edge (an inset shadow:
+  it takes no space, so nothing shifts). This is automatic (/webui.js) for every card whose
   button starts with "Save" (also "Upload" and "Change … password": greyed out until a
   file is picked or a password typed) (a change is any field, or which button of a `.seg` choice is on); a page that tracks it itself (lists of items) enables
   the button only when there's something to save and marks it `data-dirty="own"`,

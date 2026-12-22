@@ -785,7 +785,7 @@ function msg(t,ok){
 
 // Unsaved changes: a card's "Save…" button is greyed out (disabled) until one of the
 // card's fields differs from what was last loaded or saved; then it lights up (accent
-// colour, yellow text, class "dirty"). A card's starting values are taken when someone
+// colour and an inner ring, class "dirty"). A card's starting values are taken when someone
 // first touches it (so values the page fills in after loading count as saved); a green
 // message after its Save button was pressed counts as saved (a red one doesn't).
 // Buttons with data-dirty="own" are enabled by their page when there's something to
