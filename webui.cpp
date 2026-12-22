@@ -295,7 +295,8 @@ static void addAuthRoutes() {
     if (e.length()) r->send(400, "text/plain", e); else sendJson(r, "{\"id\":\"" + id + "\"}");
   });
   s_server.on("/api/login/approve", HTTP_GET, [](AsyncWebServerRequest *r) {
-    String cookie, st = auth::approvalPoll(formArg(r, "id"), cookie);
+    // The id comes in the address (?id=...), not a form body.
+    String cookie, st = auth::approvalPoll(r->hasParam("id") ? r->getParam("id")->value() : String(), cookie);
     AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", st);
     res->addHeader("Cache-Control", "no-store");
     if (cookie.length()) res->addHeader("Set-Cookie", cookie);
