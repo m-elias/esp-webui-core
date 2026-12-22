@@ -57,6 +57,11 @@ shared code, not in one project.
   which gives it the same look. A "Save…" button that isn't a settings save (save a
   picture, save a snapshot) is marked `data-dirty="off"`. No separate "Not saved" badge. Saving one part never
   saves or throws away unsaved changes in another.
+- **Steps in one card.** When one part of a card needs another saved first (sign in to
+  a device, then pick from what it offers), keep both in the card, in order, split by
+  a divider, each with its own button. Mark the later part `class="save-group"`: its
+  button follows only its own fields. The later part stays greyed out, with a hint
+  saying what it waits for, until the first step has worked.
 - **Pick-and-go settings save themselves.** A single choice such as a drop-down
   (time zone) saves when it's picked, with a "Saved when you pick it." hint.
 - **Fill once.** A form takes its values from the device once, when the page opens.

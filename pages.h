@@ -791,22 +791,27 @@ function msg(t,ok){
 // Buttons with data-dirty="own" are enabled by their page when there's something to
 // save; they get the same lit-up look whenever they're enabled (CSS). data-dirty="off":
 // not a settings save (e.g. "Save as picture", saving a snapshot), left alone.
+// A part of a card marked class="save-group" is its own unit: its Save button follows
+// only its own fields, and the rest of the card's button ignores them.
 (function(){
-  const fields=c=>[...c.querySelectorAll('input,select,textarea')].filter(e=>e.type!='button');
+  const G='.save-group,.card';
+  const own=(c,el)=>el.closest(G)===c;   // belongs to this unit, not to a group inside it
+  const fields=c=>[...c.querySelectorAll('input,select,textarea')].filter(e=>e.type!='button'&&own(c,e));
   const val=e=>e.type=='checkbox'||e.type=='radio'?(e.checked?'1':'0'):e.value;
   // fields, plus which buttons of a segmented choice (.seg) are on
-  const snap=c=>fields(c).map(val).join('\u0001')+'|'+[...c.querySelectorAll('.seg button')].map(b=>b.classList.contains('on')?1:0).join('');
+  const segs=c=>[...c.querySelectorAll('.seg button')].filter(b=>own(c,b));
+  const snap=c=>fields(c).map(val).join('\u0001')+'|'+segs(c).map(b=>b.classList.contains('on')?1:0).join('');
   let pending=null, pendingAt=0;
   // "Save…", "Upload & install", "Change … password": nothing to do until something is entered
-  const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^(Save\b|Upload\b|Change .*password)/.test(b.textContent.trim())&&!b.dataset.dirty);
+  const saveBtns=c=>[...c.querySelectorAll('button')].filter(b=>/^(Save\b|Upload\b|Change .*password)/.test(b.textContent.trim())&&!b.dataset.dirty&&own(c,b));
   // data-busy: the button's own work is still running (an update confirming), so it stays grey
   function set(c,d){ saveBtns(c).forEach(b=>{ const on=d&&!b.hasAttribute('data-busy'); b.disabled=!on; b.classList.toggle('dirty',on); }); }
   function check(c){ if(c._wuiBase!=null) set(c,snap(c)!=c._wuiBase); }
   // at the start every such card with fields has nothing to save yet
-  function init(){ document.querySelectorAll('.card').forEach(c=>{ if(!c._wuiInit&&saveBtns(c).length&&(fields(c).length||c.querySelector('.seg'))){ c._wuiInit=1; set(c,false); } }); }
+  function init(){ document.querySelectorAll(G).forEach(c=>{ if(!c._wuiInit&&saveBtns(c).length&&(fields(c).length||segs(c).length)){ c._wuiInit=1; set(c,false); } }); }
   document.addEventListener('DOMContentLoaded',init); setTimeout(init,0);
   new MutationObserver(()=>init()).observe(document.documentElement,{childList:true,subtree:true});
-  function cardOf(e){ const c=e.target.closest&&e.target.closest('.card'); return c&&c._wuiInit?c:null; }
+  function cardOf(e){ const c=e.target.closest&&e.target.closest(G); return c&&c._wuiInit?c:null; }
   // first touch: remember the card's values before the change
   ['pointerdown','focusin','keydown'].forEach(t=>document.addEventListener(t,e=>{
     const c=cardOf(e); if(c&&c._wuiBase==null) c._wuiBase=snap(c);
@@ -817,13 +822,13 @@ function msg(t,ok){
     setTimeout(()=>check(c),0); }));
   document.addEventListener('click',e=>{
     const b=e.target.closest&&e.target.closest('button'); if(!b) return;
-    const c=b.closest('.card');
+    const c=b.closest(G);
     if(c&&saveBtns(c).includes(b)){ pending=c; pendingAt=Date.now(); }
   },true);
   // a green message soon after a Save press: that card is saved
   // a page that finished saving on its own (e.g. an update that took a minute): its
   // card now has nothing to save
-  window.wuiClean=el=>{ const c=el.closest&&el.closest('.card'); if(c&&c._wuiInit){ c._wuiBase=snap(c); check(c); } };
+  window.wuiClean=el=>{ const c=el.closest&&el.closest(G); if(c&&c._wuiInit){ c._wuiBase=snap(c); check(c); } };
   window.wuiSaved=ok=>{
     if(ok&&pending&&Date.now()-pendingAt<15000){ pending._wuiBase=snap(pending); check(pending); }
     pending=null;
