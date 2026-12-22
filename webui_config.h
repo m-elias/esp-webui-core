@@ -127,6 +127,12 @@
 #ifndef WEBUI_APPROVAL
 #define WEBUI_APPROVAL 0
 #endif
+
+// The other accounts' bar has a "Password" link to change their own password
+// (0: a shared account whose password the admin sets, e.g. the DMX Deck's operator).
+#ifndef WEBUI_USER_PASSWORD
+#define WEBUI_USER_PASSWORD 1
+#endif
 #ifndef WEBUI_APPROVAL_ACCOUNT
 #define WEBUI_APPROVAL_ACCOUNT 0
 #endif

@@ -1139,7 +1139,7 @@ const char WEBUI_NAV_JS[] PROGMEM = R"rawliteral(
     } else if(role=='user'){
       // Another account: one slim bar (the DMX Deck's operator bar).
       bar.innerHTML='<div class="tabs op"><span class="opname">User: <b>'+esc(name||'')+'</b></span>'+
-        '<a href="#" onclick="navPassword();return false">Password</a>'+
+        ()rawliteral" WEBUI_STR(WEBUI_USER_PASSWORD) R"rawliteral(?'<a href="#" onclick="navPassword();return false">Password</a>':'')+
         '<a href="#" class="on" onclick="navSignOut();return false">Sign out</a></div>';
       wuiTiles.showBar(null);
     } else { bar.innerHTML=''; bar.style.display='none'; wuiTiles.showBar(null); return; }
