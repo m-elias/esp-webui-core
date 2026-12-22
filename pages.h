@@ -701,7 +701,7 @@ names().then(()=>$('pw').focus());
 // scroll kept on Back, the signal bar, and the shared cards' code (wui).
 const char WEBUI_JS[] PROGMEM = R"rawliteral(
 var quietLost=false;
-/* "Lost contact" banner: only when requests keep failing for 3 s (one refused request,
+/* "Lost contact" banner: only when requests keep failing for 2 s (one refused request,
    e.g. while the device is busy serving a page, or one cut off by leaving the page,
    isn't lost contact). */
 var wuiLeaving=false;addEventListener('pagehide',()=>{wuiLeaving=true;});addEventListener('beforeunload',()=>{wuiLeaving=true;});
@@ -710,7 +710,7 @@ if(on){if(wuiLeaving||quietLost)return;lostContact.t=setTimeout(()=>{if(wuiLeavi
 if(!b){b=document.createElement('div');b.id='lostBanner';b.className='status error';
 b.style.cssText='position:sticky;top:0;z-index:9';
 b.textContent='Lost contact with the device. Retrying\u2026';document.body.prepend(b);}
-b.style.display='block';},3000);return;}
+b.style.display='block';},2000);return;}
 if(b)b.style.display='none';}
 {const f=window.fetch;window.fetch=async(u,o={})=>{
 if(!o.signal)o={...o,signal:AbortSignal.timeout(6000)};let r;
