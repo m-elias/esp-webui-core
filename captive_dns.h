@@ -8,4 +8,5 @@ namespace captive_dns {
 bool start(const IPAddress &ip);
 void stop();
 void setLogging(bool on);
+void loop();      // ESP8266 only: answers waiting queries (no-op on ESP32, which answers by callback)
 }

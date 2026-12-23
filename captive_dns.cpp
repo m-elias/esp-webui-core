@@ -8,6 +8,7 @@
 // 10 s to help diagnose captive-portal detection.
 
 #include "captive_dns.h"
+#if !defined(ESP8266)
 #include <AsyncUDP.h>
 
 namespace captive_dns {
@@ -101,4 +102,7 @@ void stop() {
 
 void setLogging(bool on) { s_log = on; }
 
+void loop() {}   // answers come by callback (AsyncUDP)
+
 }  // namespace captive_dns
+#endif   // !ESP8266

@@ -37,20 +37,31 @@
 
 #include "devlog.h"
 #include "net.h"
-#include <mutex>
+#include "platform.h"
 #include "eth.h"
+#include "captive_dns.h"
+#if WEBUI_ESP8266
+#include <ESP8266WiFi.h>
+#include <ESP8266mDNS.h>
+#include <lwip/netif.h>
+#include <lwip/etharp.h>
+#else
 #include <WiFi.h>
 #include <ESPmDNS.h>
-#include "captive_dns.h"
-#include <Preferences.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
 #include <esp_netif.h>
 #include <esp_netif_net_stack.h>
 #include <lwip/etharp.h>
+#endif
 
 namespace net {
 
+#if WEBUI_ESP8266
+#define WEBUI_AUTH_OPEN ENC_TYPE_NONE
+#else
+#define WEBUI_AUTH_OPEN WIFI_AUTH_OPEN
+#endif
 static constexpr uint32_t CONNECT_TIMEOUT_MS  = 30000;
 static constexpr uint32_t LOST_TIMEOUT_MS     = 30000;
 static constexpr uint32_t HOTSPOT_RETRY_MS    = 60000;
@@ -90,7 +101,7 @@ static volatile bool s_pendingBackup = false, s_pendingForgetBackup = false;
 static String        s_newSsid, s_newPass, s_newHost, s_newSsid2, s_newPass2;
 // The request*() and setHostname() calls come from the web server's task, the loop
 // reads them: s_reqMtx keeps a String from being read while it is being written.
-static std::mutex    s_reqMtx;
+static webui::Mutex  s_reqMtx;
 static volatile bool s_wantScan = false;          // a page asked for a scan: started by the loop
 static volatile bool s_scanRefused = false;       // ... and the radio said no
 
@@ -139,8 +150,12 @@ static void startHotspot() {
   // Hand out our own IP as the DNS server. Without the last argument the
   // core offers no DNS at all, so phones can't look up their "is there
   // internet?" check address and never show the sign-in pop-up.
+#if WEBUI_ESP8266
+  WiFi.softAPConfig(HOTSPOT_IP, HOTSPOT_IP, IPAddress(255, 255, 255, 0));
+#else
   WiFi.softAPConfig(HOTSPOT_IP, HOTSPOT_IP, IPAddress(255, 255, 255, 0),
                     IPAddress((uint32_t)0), HOTSPOT_IP);
+#endif
   const String apName = hotspotSsid();
   // Open network (easy first-time setup). With no saved network we pin it to
   // channel 1; in AP+STA mode the channel follows the saved network's.
@@ -148,8 +163,10 @@ static void startHotspot() {
     logf("ERROR: hotspot \"%s\" failed to start", apName.c_str());
   }
   // Most compatible radio settings for older laptop adapters: 20 MHz, b/g/n.
+#if !WEBUI_ESP8266
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
   esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+#endif
   // Note: we deliberately do NOT announce a captive-portal URL in DHCP
   // (RFC 8910, WiFi.AP.enableDhcpCaptivePortal()). On Android 17 that made
   // the phone probe http://192.168.4.1/ instead of its usual generate_204
@@ -180,6 +197,19 @@ static const Fixed *fixedFor(const String &ssid) {
 }
 
 // ---- ARP: who answers on an address (works whatever the other device blocks) ----
+#if WEBUI_ESP8266
+static void arpAsk(bool, uint32_t ip) {
+  ip4_addr_t a; a.addr = ip;
+  if (netif_default) etharp_request(netif_default, &a);
+}
+static bool arpHas(bool, uint32_t ip, String *mac = nullptr) {
+  ip4_addr_t a; a.addr = ip;
+  struct eth_addr *ea = nullptr; const ip4_addr_t *ia = nullptr;
+  if (!netif_default || etharp_find_addr(netif_default, &a, &ea, &ia) < 0) return false;
+  if (mac && ea) { char b[18]; snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", ea->addr[0], ea->addr[1], ea->addr[2], ea->addr[3], ea->addr[4], ea->addr[5]); *mac = b; }
+  return true;
+}
+#else
 struct ArpJob { struct netif *n; ip4_addr_t a; bool ask, found; uint8_t mac[6]; };
 static esp_err_t arpRun(void *c) {
   ArpJob *j = (ArpJob *)c;
@@ -203,6 +233,14 @@ static bool arpHas(bool ethIf, uint32_t ip, String *mac = nullptr) {
   if (mac) { char b[18]; snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", j.mac[0], j.mac[1], j.mac[2], j.mac[3], j.mac[4], j.mac[5]); *mac = b; }
   return true;
 }
+
+#endif
+
+#if WEBUI_ESP8266
+static inline void wifiDrop(bool) { WiFi.disconnect(false); }
+#else
+static inline void wifiDrop(bool erase) { WiFi.disconnect(false, erase); }
+#endif
 
 static String ipStr(uint32_t a) { return a ? IPAddress(a).toString() : String(); }
 
@@ -238,12 +276,14 @@ static void startStation() {
   WiFi.setAutoReconnect(true);
   WiFi.setHostname(s_host.c_str());
   if (!s_hotspotUp) WiFi.mode(WIFI_STA);
-  WiFi.disconnect(false, false);
+  wifiDrop(false);
   applyStaIp();
   // Scan every channel and join the strongest access point with this name
   // (the default joins the first one found, which may be a distant one).
+#if !WEBUI_ESP8266                      // the ESP8266 SDK already joins the strongest match
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+#endif
   WiFi.begin(curSsid().c_str(), curPass().c_str());
   logf("joining \"%s\"%s", curSsid().c_str(), s_active ? " (backup network)" : "");
 }
@@ -271,7 +311,11 @@ void begin() {
   // No Wi-Fi power saving: in modem-sleep the radio only wakes every few
   // beacons, which made the first page load after a pause lag. The device
   // is mains powered, so the extra ~20 mA doesn't matter.
+#if WEBUI_ESP8266
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
+#else
   WiFi.setSleep(false);
+#endif
   WiFi.setAutoReconnect(true);
   WiFi.setHostname(s_host.c_str());
 
@@ -291,7 +335,7 @@ void begin() {
 static void enterEthernet(uint32_t now) {
   if (WiFi.status() == WL_CONNECTED || s_mode == Mode::Connecting || s_mode == Mode::Connected) {
     WiFi.setAutoReconnect(false);
-    WiFi.disconnect(false, false);
+    wifiDrop(false);
   }
   s_roamScan = false;
   s_mode = Mode::Ethernet; s_stateSince = now; s_lostSince = 0;
@@ -339,7 +383,7 @@ static void applyPending() {
   }
   if (s_pendingHost) {
     s_pendingHost = false;
-    { std::lock_guard<std::mutex> lk(s_reqMtx); s_host = s_newHost; }
+    { webui::Lock lk(s_reqMtx); s_host = s_newHost; }
     prefs.putString("host", s_host);
     WiFi.setHostname(s_host.c_str());
     eth::setHostname(s_host.c_str());
@@ -347,7 +391,7 @@ static void applyPending() {
   }
   if (s_pendingForget) {
     s_pendingForget = false;
-    WiFi.disconnect(false, true);
+    wifiDrop(true);
     if (s_ssid2.length()) {              // the backup becomes the main network
       logf("main network \"%s\" forgotten; backup \"%s\" is now the main network", s_ssid.c_str(), s_ssid2.c_str());
       s_ssid = s_ssid2; s_pass = s_pass2; s_ssid2 = ""; s_pass2 = "";
@@ -375,7 +419,7 @@ static void applyPending() {
   if (s_pendingBackup) {
     s_pendingBackup = false;
     String ns, np;
-    { std::lock_guard<std::mutex> lk(s_reqMtx); ns = s_newSsid2; np = s_newPass2; }
+    { webui::Lock lk(s_reqMtx); ns = s_newSsid2; np = s_newPass2; }
     if (np.isEmpty() && ns == s_ssid2) np = s_pass2;   // keep saved password
     s_ssid2 = ns; s_pass2 = np;
     prefs.putString("ssid2", s_ssid2);
@@ -389,7 +433,7 @@ static void applyPending() {
   if (s_pendingConnect) {
     s_pendingConnect = false;
     String ns, np;
-    { std::lock_guard<std::mutex> lk(s_reqMtx); ns = s_newSsid; np = s_newPass; }
+    { webui::Lock lk(s_reqMtx); ns = s_newSsid; np = s_newPass; }
     if (np.isEmpty() && ns == s_ssid) np = s_pass;  // keep saved password
     s_ssid = ns; s_pass = np;
     prefs.putString("ssid", s_ssid);
@@ -477,6 +521,10 @@ static void gatewayCheck(uint32_t now) {
 }
 
 void loop() {
+#if WEBUI_ESP8266
+  if (s_mdnsUp) MDNS.update();
+  captive_dns::loop();
+#endif
   applyPending();
   const uint32_t now = millis();
   const bool linked = WiFi.status() == WL_CONNECTED;
@@ -608,7 +656,11 @@ bool onBackup() { return s_active && WiFi.status() == WL_CONNECTED; }
 String hotspotSsid() {
   // Factory MAC from the chip's eFuse: always valid, regardless of radio mode.
   uint8_t mac[6] = {0};
+#if WEBUI_ESP8266
+  WiFi.macAddress(mac);
+#else
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#endif
   char buf[24]; snprintf(buf, sizeof(buf), APP_HOTSPOT_PREFIX "%02X%02X", mac[4], mac[5]);
   return buf;
 }
@@ -625,12 +677,12 @@ int hotspotClosesIn() {
 }
 
 void requestConnect(const String &ssid, const String &pass) {
-  std::lock_guard<std::mutex> lk(s_reqMtx);
+  webui::Lock lk(s_reqMtx);
   s_newSsid = ssid; s_newPass = pass; s_pendingConnect = true;
 }
 void requestForget() { s_pendingForget = true; }
 void requestBackup(const String &ssid, const String &pass) {
-  std::lock_guard<std::mutex> lk(s_reqMtx);
+  webui::Lock lk(s_reqMtx);
   s_newSsid2 = ssid; s_newPass2 = pass; s_pendingBackup = true;
 }
 void requestForgetBackup() { s_pendingForgetBackup = true; }
@@ -642,7 +694,7 @@ bool setHostname(const String &name) {
     if (!(isalnum((unsigned char)c) || c == '-')) return false;
   }
   if (name[0] == '-' || name[name.length() - 1] == '-') return false;
-  std::lock_guard<std::mutex> lk(s_reqMtx);
+  webui::Lock lk(s_reqMtx);
   s_newHost = name; s_newHost.toLowerCase(); s_pendingHost = true;
   return true;
 }
@@ -693,7 +745,7 @@ String scanJson() {
     first = false;
     out += "{\"ssid\":\"" + jsonEscape(ssid) + "\",\"rssi\":" + String(WiFi.RSSI(i)) +
            ",\"ch\":" + String(WiFi.channel(i)) + ",\"aps\":" + String(aps) +
-           ",\"open\":" + (WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "true" : "false") + "}";
+           ",\"open\":" + (WiFi.encryptionType(i) == WEBUI_AUTH_OPEN ? "true" : "false") + "}";
   }
   out += "]}";
   WiFi.scanDelete();
@@ -740,7 +792,10 @@ String ipBackupJson() {
 static bool parseIp(const String &s, uint32_t &out) {
   IPAddress a; String t = s; t.trim();
   if (t.isEmpty()) { out = 0; return true; }
-  if (!a.fromString(t) || a.type() != IPv4) return false;
+  if (!a.fromString(t)) return false;
+#if !WEBUI_ESP8266
+  if (a.type() != IPv4) return false;
+#endif
   out = (uint32_t)a; return true;
 }
 
@@ -767,7 +822,8 @@ String setFixedIp(const String &ssid, bool ethIf, const String &ipS, const Strin
   const bool inUse = ethIf ? s_mode == Mode::Ethernet
                            : (WiFi.status() == WL_CONNECTED && ssid == curSsid() && s_mode != Mode::Ethernet);
   const uint32_t mine = ethIf ? (uint32_t)eth::ip() : (uint32_t)WiFi.localIP();
-  if (check && nf.ip && inUse && nf.ip != mine) {
+  // (The ESP8266 can't wait for the answer inside a web handler, so it skips this check.)
+  if (check && nf.ip && inUse && nf.ip != mine && !WEBUI_ESP8266) {
     String mac;
     for (int i = 0; i < 3 && mac.isEmpty(); i++) {
       arpAsk(ethIf, nf.ip);
