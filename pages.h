@@ -1127,10 +1127,11 @@ const wui={
   async saveAccent(){ const r=await wui.post('/api/settings/ui',{accent:wui.$('wuiAccent').value}); wui.msg(r.ok?'Accent colour saved.':r.text,r.ok); },
   resetAccent(){ wui.$('wuiAccent').value=wui.accentDefault; wui.$('wuiAccentHex').value=wui.accentDefault; wui.previewAccent(); wui.saveAccent(); },
 };
-document.addEventListener('DOMContentLoaded',()=>{
-  if(wui.$('wuiSess')){ wui.loadMe(); wuiEvery(wui.loadMe,5000); }
-  if(wui.$('wuiAccent')) wui.loadAccent();
-  if(wui.$('wuiIconCard')) wui.loadIcon();
+/* The cards load one after another (Memory: each open request holds a send buffer). */
+document.addEventListener('DOMContentLoaded',async()=>{
+  if(wui.$('wuiSess')){ await wui.loadMe(); wuiEvery(wui.loadMe,5000); }
+  if(wui.$('wuiAccent')) await wui.loadAccent();
+  if(wui.$('wuiIconCard')) await wui.loadIcon();
 });
 )rawliteral";
 
