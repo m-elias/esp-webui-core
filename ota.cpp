@@ -11,6 +11,7 @@
 //  - If it crashes, hangs (watchdog) or is reset before that, the
 //    bootloader marks it bad and boots the previous firmware.
 
+#if !defined(ESP8266)
 #include "devlog.h"
 #include "ota.h"
 #include "restarts.h"
@@ -285,3 +286,4 @@ String rollBackNow() {
 }
 
 }  // namespace ota
+#endif   // !ESP8266
