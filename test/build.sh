@@ -25,7 +25,7 @@ for ex in "$here"/examples/*/; do
     if arduino-cli compile -b "$b" ${extra[@]+"${extra[@]}"} "$work" >"$log" 2>&1; then
       grep -E "Sketch uses|Global variables" "$log"
     else
-      grep -E "error|Error" "$log" | head -40; echo "FAILED: $name on $b"; tail -5 "$log"; exit 1
+      { grep -E "error|Error" "$log" | head -40 || true; }; echo "FAILED: $name on $b"; tail -15 "$log"; exit 1
     fi
   done
 done
