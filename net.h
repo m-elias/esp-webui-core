@@ -8,6 +8,7 @@
 #include "app_config.h"
 #endif
 #include <Arduino.h>
+#include <IPAddress.h>
 
 namespace net {
 
