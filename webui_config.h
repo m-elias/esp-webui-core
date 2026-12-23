@@ -29,16 +29,28 @@
 
 // Device log on the Update page: how many lines (0 = off, e.g. a project with its own log page).
 #ifndef WEBUI_LOG_LINES
+#if defined(ESP8266)
+#define WEBUI_LOG_LINES 12          // the ESP8266 has ~40 KB of RAM for everything
+#else
 #define WEBUI_LOG_LINES 40
+#endif
 #endif
 
 // Low memory: below either limit a request is answered 503 "busy" before any of its
 // response is built (webui.js tries a read again shortly). Bytes of the internal heap.
 #ifndef WEBUI_LOW_FREE
-#define WEBUI_LOW_FREE 16384        // free memory
+#if defined(ESP8266)
+#define WEBUI_LOW_FREE 9000         // free memory
+#else
+#define WEBUI_LOW_FREE 16384
+#endif
 #endif
 #ifndef WEBUI_LOW_BLOCK
-#define WEBUI_LOW_BLOCK 6144        // biggest free block (a send buffer needs one piece)
+#if defined(ESP8266)
+#define WEBUI_LOW_BLOCK 3000        // biggest free block (a send buffer needs one piece)
+#else
+#define WEBUI_LOW_BLOCK 6144
+#endif
 #endif
 
 #ifndef WEBUI_ACCENT

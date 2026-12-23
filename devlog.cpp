@@ -1,6 +1,9 @@
 #include "devlog.h"
 #include "webui_config.h"
+#include "platform.h"
+#if !WEBUI_ESP8266
 #include <freertos/FreeRTOS.h>
+#endif
 
 namespace devlog {
 

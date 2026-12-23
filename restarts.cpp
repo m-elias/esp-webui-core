@@ -1,4 +1,5 @@
 #include "restarts.h"
+#if !defined(ESP8266)
 #include "devlog.h"
 #include <Preferences.h>
 #include <esp_system.h>
@@ -260,3 +261,4 @@ String json() {
 }
 
 }  // namespace restarts
+#endif   // !ESP8266
