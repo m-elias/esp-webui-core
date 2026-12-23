@@ -2,7 +2,11 @@
 // fallback, setup hotspot when neither works
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#if __has_include("../../app_config.h")
+#include "../../app_config.h"
+#else
 #include "app_config.h"
+#endif
 #include <Arduino.h>
 
 namespace net {

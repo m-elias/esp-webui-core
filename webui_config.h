@@ -9,8 +9,15 @@
 // See README.md for each setting.
 #pragma once
 #include <Arduino.h>
+// The project's headers sit beside its .ino; this folder is src/webui, so they are two
+// levels up. (The ESP8266 build doesn't put the sketch folder on the include path.)
+#if __has_include("../../app_config.h")
+#include "../../app_config.h"
+#include "../../board.h"
+#else
 #include "app_config.h"
 #include "board.h"
+#endif
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
