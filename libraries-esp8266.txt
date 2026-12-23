@@ -1,0 +1,3 @@
+# Libraries the shared code needs on the ESP8266 (arduino-cli lib install "<line>")
+ESPAsyncTCP
+ESP Async WebServer@3.12.1

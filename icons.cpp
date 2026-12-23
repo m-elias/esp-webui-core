@@ -10,8 +10,8 @@
 #include "webui.h"
 #include "webui_config.h"
 #include "auth.h"
+#include "platform.h"
 #include <LittleFS.h>
-#include <Preferences.h>
 
 namespace webui {
 
@@ -31,10 +31,22 @@ static void bumpVersion() { s_ver++; s_prefs.putUInt("iconv", s_ver); }
 // large icon) and icon-180.png (iPhones, the 192 link, and tabs if needed).
 static bool uploaded() { return s_fs && LittleFS.exists("/icon-512.jpg") && LittleFS.exists("/icon-180.png"); }
 
+#if WEBUI_ESP8266
+static size_t fsTotal() { FSInfo i; return s_fs && LittleFS.info(i) ? i.totalBytes : 0; }
+static size_t fsUsed()  { FSInfo i; return s_fs && LittleFS.info(i) ? i.usedBytes : 0; }
+#else
+static size_t fsTotal() { return s_fs ? LittleFS.totalBytes() : 0; }
+static size_t fsUsed()  { return s_fs ? LittleFS.usedBytes() : 0; }
+#endif
+
 static bool has(const Image &i) { return i.data && i.len; }
 
 static void sendImage(AsyncWebServerRequest *r, const Image &img, const char *cache) {
+#if WEBUI_ESP8266
+  AsyncWebServerResponse *res = r->beginResponse_P(200, "image/png", img.data, img.len);
+#else
   AsyncWebServerResponse *res = r->beginResponse(200, "image/png", img.data, img.len);
+#endif
   res->addHeader("Cache-Control", cache);
   r->send(res);
 }
@@ -91,7 +103,11 @@ static String manifestJson() {
 }
 
 void addIconRoutes() {
+#if WEBUI_ESP8266
+  s_fs = LittleFS.begin();                       // formats by itself if the file system is new
+#else
   s_fs = LittleFS.begin(true);
+#endif
   if (!s_fs) Serial.printf("[%7.1fs] webui: no LittleFS partition: icon upload off\r\n", millis() / 1000.0);
   s_prefs.begin("ui", false);
   s_ver = s_prefs.getUInt("iconv", 1);
@@ -116,8 +132,8 @@ void addIconRoutes() {
     const AppIcons *a = appIcons();
     const bool builtIn = a && (has(a->home180) || has(a->home192) || has(a->home512));
     sendJson(r, String("{\"custom\":") + (uploaded() ? "true" : "false") + ",\"builtIn\":" + (builtIn ? "true" : "false") +
-                ",\"fs\":" + (s_fs ? "true" : "false") + ",\"total\":" + String(s_fs ? LittleFS.totalBytes() : 0) +
-                ",\"used\":" + String(s_fs ? LittleFS.usedBytes() : 0) + "}");
+                ",\"fs\":" + (s_fs ? "true" : "false") + ",\"total\":" + String(fsTotal()) +
+                ",\"used\":" + String(fsUsed()) + "}");
   });
   sv.on("/api/settings/icon/default", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (s_fs) for (const char *f : {"/icon-180.png", "/icon-512.jpg"}) LittleFS.remove(f);

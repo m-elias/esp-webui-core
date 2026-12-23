@@ -1,21 +1,27 @@
 // esp-webui-core — the web server, sign-in checks and the shared routes.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "webui.h"
+#include "platform.h"
+#if !WEBUI_ESP8266
 #include <esp_heap_caps.h>
+#include <esp_flash.h>
+#endif
 #include "webui_config.h"
 #include "net.h"
 #include "eth.h"
 #include "ota.h"
 #include "restarts.h"
 #include "devlog.h"
-#include <esp_flash.h>
 #include "auth.h"
 #include "accounts.h"
 #include "styles.h"
 #include "pages.h"
 #include "assets_gz.h"
-#include <Preferences.h>
+#if WEBUI_ESP8266
+#include <ESP8266WiFi.h>
+#else
 #include <WiFi.h>
+#endif
 #include <memory>
 
 namespace webui {
@@ -50,27 +56,38 @@ __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
 __attribute__((weak)) void appNote(const String &) {}
 
+#if WEBUI_ESP8266
+uint32_t memFree()   { return ESP.getFreeHeap(); }
+uint32_t memLowest() {   // no heap-wide counter on the ESP8266: the lowest value seen at any check
+  static uint32_t low = 0xFFFFFFFFu;
+  const uint32_t f = ESP.getFreeHeap();
+  if (f < low) low = f;
+  return low;
+}
+uint32_t memBlock()  { return ESP.getMaxFreeBlockSize(); }
+#else
 uint32_t memFree()   { return heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL); }
 uint32_t memLowest() { return heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL); }
 uint32_t memBlock()  { return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL); }
+#endif
 
 // ---- helpers ----------------------------------------------------------------------
 
 static const char *cacheFor(AsyncWebServerRequest *r);
 
 void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
-  if (!strcmp(type, "text/html") && strstr(data, "ICONVER0")) {
+  if (!strcmp(type, "text/html") && strstr_P(data, "ICONVER0")) {
     // Home-screen icon links carry the icon version in place of ICONVER0, so a browser
     // that kept an old icon fetches the new one. Same length in and out, so the page
     // still streams straight from flash.
     struct Patch { const char *data; size_t len; size_t at[4]; int n; char ver[9]; };
     auto p = std::make_shared<Patch>();
-    p->data = data; p->len = strlen(data); p->n = 0;
+    p->data = data; p->len = strlen_P(data); p->n = 0;
     snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(iconVersion() % 100000000UL));
-    for (const char *f = strstr(data, "ICONVER0"); f && p->n < 4; f = strstr(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
+    for (const char *f = strstr_P(data, "ICONVER0"); f && p->n < 4; f = strstr_P(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
     AsyncWebServerResponse *r = req->beginResponse(type, p->len, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
       const size_t n = std::min(maxLen, p->len - index);
-      memcpy(buf, p->data + index, n);
+      WEBUI_MEMCPY_P(buf, p->data + index, n);
       for (int t = 0; t < p->n; t++)
         for (int k = 0; k < 8; k++) {
           const size_t pos = p->at[t] + k;
@@ -82,7 +99,11 @@ void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data,
     req->send(r);
     return;
   }
+#if WEBUI_ESP8266
+  AsyncWebServerResponse *r = req->beginResponse_P(200, type, (const uint8_t *)data, strlen_P(data));
+#else
   AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
+#endif
   r->addHeader("Cache-Control", cache ? cacheFor(req) : "no-store");
   req->send(r);
 }
@@ -123,7 +144,11 @@ void sendGzip(AsyncWebServerRequest *req, const char *type, const char *plain, c
   const AsyncWebHeader *ae = req->getHeader("Accept-Encoding");
   if (!ae || ae->value().indexOf("gzip") < 0 || !gzMatches(plain, gz)) { sendProgmem(req, type, plain, cache && !html); return; }
   AsyncWebServerResponse *res;
+#if WEBUI_ESP8266
+  if (!gz.icons) res = req->beginResponse_P(200, type, gz.gz, gz.gzLen);
+#else
   if (!gz.icons) res = req->beginResponse(200, type, gz.gz, gz.gzLen);
+#endif
   else {
     // The icon version goes into the stored blocks, and the CRC at the end is redone
     // for the text with it in (the plain text from flash, about 1 ms per 10 KB).
@@ -133,7 +158,7 @@ void sendGzip(AsyncWebServerRequest *req, const char *type, const char *plain, c
     snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(iconVersion() % 100000000UL));
     uint32_t c = 0xFFFFFFFFu;
     for (size_t i = 0; i < gz.srcLen;) {
-      if (plain[i] == 'I' && i + 8 <= gz.srcLen && !strncmp(plain + i, "ICONVER0", 8)) {
+      if (pgm_read_byte(plain + i) == 'I' && i + 8 <= gz.srcLen && !strncmp_P("ICONVER0", plain + i, 8)) {
         for (int k = 0; k < 8; k++) c = crc32Step(c, (uint8_t)p->ver[k]);
         i += 8;
       } else c = crc32Step(c, (uint8_t)pgm_read_byte(plain + i++));
@@ -397,6 +422,10 @@ static bool tooLow(AsyncWebServerRequest *r) {
 // had spare so far. Noted, with the request just handled, whenever that drops by 256
 // bytes or more, to see what a smaller stack would leave (sign-ins hash passwords there).
 static uint32_t s_stackNoted = 0;
+#if WEBUI_ESP8266
+uint32_t webStackSpare() { return 0; }             // callbacks run on the one stack; not tracked
+static void stackCheck(AsyncWebServerRequest *) {}
+#else
 uint32_t webStackSpare() {
   static TaskHandle_t t = nullptr;
   if (!t) t = xTaskGetHandle("async_tcp");
@@ -412,6 +441,7 @@ static void stackCheck(AsyncWebServerRequest *r) {
   devlog::add("memory", line.c_str());
   appNote("memory: " + line);
 }
+#endif
 
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
   flightAdd(r);
@@ -576,6 +606,7 @@ static void addFirmwareRoutes() {
   s_server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_FIRMWARE_PAGE); });
   // The device log (Update page)
   s_server.on("/api/fw/log", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, devlog::json()); });
+#if !WEBUI_ESP8266
   // The last crash's full report (core dump), to read with the build's .elf and esp-coredump.
   s_server.on("/api/fw/coredump", HTTP_GET, [](AsyncWebServerRequest *r) {
     size_t addr, size;
@@ -588,6 +619,7 @@ static void addFirmwareRoutes() {
     res->addHeader("Content-Disposition", "attachment; filename=\"crash-report-" FW_VERSION ".bin\"");
     r->send(res);
   });
+#endif
   s_server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, ota::infoJson()); });
   s_server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
     String e = ota::rollBackNow();

@@ -28,3 +28,26 @@ jobs:
           grep -v '^#' libraries.txt | grep -v '^$' | while read -r lib; do arduino-cli lib install "$lib"; done
       - name: Build examples
         run: test/build.sh
+
+  build-esp8266:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Cache ESP8266 core
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-esp8266-${{ hashFiles('core-version-esp8266.txt', 'libraries-esp8266.txt') }}
+      - name: Install ESP8266 core and libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+          arduino-cli config set network.connection_timeout 600s
+          arduino-cli core update-index
+          arduino-cli core install "esp8266:esp8266@$(cat core-version-esp8266.txt)"
+          arduino-cli lib search ESPAsyncTCP | grep -E "^Name" || true
+          grep -v '^#' libraries-esp8266.txt | grep -v '^$' | while read -r lib; do arduino-cli lib install "$lib"; done
+          arduino-cli lib list
+      - name: Build examples (ESP8266, 4 MB with 2 MB file system)
+        run: test/build.sh "esp8266:esp8266:nodemcuv2:eesz=4M2M"

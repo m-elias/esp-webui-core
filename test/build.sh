@@ -15,11 +15,14 @@ for ex in "$here"/examples/*/; do
   for b in "${boards[@]}"; do
     echo "== $name on $b"
     log=$(mktemp)
-    if arduino-cli compile -b "$b" --build-property "build.partitions=min_spiffs" \
-         --build-property "upload.maximum_size=1966080" "$work" >"$log" 2>&1; then
-      grep -E "Sketch uses" "$log"
+    case "$b" in
+      esp8266:*) extra=() ;;                                  # one app area; the layout is in the board options
+      *)         extra=(--build-property "build.partitions=min_spiffs" --build-property "upload.maximum_size=1966080") ;;
+    esac
+    if arduino-cli compile -b "$b" "${extra[@]}" "$work" >"$log" 2>&1; then
+      grep -E "Sketch uses|Global variables" "$log"
     else
-      grep -E "error" "$log" | head -20; echo "FAILED: $name on $b"; exit 1
+      grep -E "error|Error" "$log" | head -40; echo "FAILED: $name on $b"; tail -5 "$log"; exit 1
     fi
   done
 done

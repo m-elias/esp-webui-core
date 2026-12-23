@@ -7,22 +7,33 @@
 #include "accounts.h"
 #include "net.h"
 #include <ESPAsyncWebServer.h>
-#include <Preferences.h>
+#include "platform.h"
+#if WEBUI_ESP8266
+#include <ESP8266WiFi.h>
+#include <bearssl/bearssl.h>
+#else
 #include <SHA2Builder.h>
 #include <PBKDF2_HMACBuilder.h>
-#include <esp_random.h>
-#include <mutex>
+#endif
 #include <time.h>
 
 
 namespace auth {
 
 static constexpr const char *COOKIE        = APP_COOKIE;
+#if WEBUI_ESP8266
+static constexpr int      MAX_SESSIONS     = 8;    // the ESP8266 has little RAM
+#else
 static constexpr int      MAX_SESSIONS     = 48;   // ~20 phones + admin devices
+#endif
 static constexpr uint32_t SESSION_DAYS     = 30;
 static constexpr uint32_t RESET_HOLD_MS    = 10000;   // hold to clear passwords
 static constexpr uint32_t FACTORY_HOLD_MS  = 30000;   // keep holding: erase everything
+#if WEBUI_ESP8266
+static constexpr int      PBKDF2_ITER      = 400;   // 2000 would hold the 80 MHz chip's watchdog too long
+#else
 static constexpr int      PBKDF2_ITER      = 2000;
+#endif
 static constexpr int      MAX_FAILS        = 5;
 static constexpr uint32_t LOCKOUT_MS       = 30000;
 static constexpr int      PER_USER_MAX     = 4;    // one account's devices; more replaces its own oldest
@@ -38,7 +49,7 @@ struct Session {
 };
 
 static Preferences prefs;
-static std::mutex  mtx;
+static webui::Mutex mtx;
 static Session  s_sess[MAX_SESSIONS];
 static uint32_t s_usedMs[MAX_SESSIONS];   // millis() of last use (not saved): picks which to replace
 static bool     s_sessDirty = false;
@@ -73,7 +84,7 @@ const char *roleName(Role r) {
 static void randomHex(char *out, size_t bytes) {   // out needs 2*bytes+1
   static const char *hx = "0123456789abcdef";
   for (size_t i = 0; i < bytes; i++) {
-    uint8_t b = esp_random() & 0xff;
+    uint8_t b = webuiRandom() & 0xff;
     out[2 * i] = hx[b >> 4]; out[2 * i + 1] = hx[b & 15];
   }
   out[2 * bytes] = 0;
@@ -92,6 +103,32 @@ static uint32_t nowUnix() {
 }
 
 // Stored as "<salt hex>$<hash hex>"
+#if WEBUI_ESP8266
+// PBKDF2-HMAC-SHA256, one 32-byte block, by hand on BearSSL (the ESP32 core has a class for it).
+static String hashPassword(const String &pw, const String &saltHex) {
+  br_hmac_key_context kc;
+  br_hmac_key_init(&kc, &br_sha256_vtable, pw.c_str(), pw.length());
+  br_hmac_context hc;
+  uint8_t u[32], t[32];
+  const uint8_t one[4] = {0, 0, 0, 1};
+  br_hmac_init(&hc, &kc, 0);
+  br_hmac_update(&hc, saltHex.c_str(), saltHex.length());
+  br_hmac_update(&hc, one, 4);
+  br_hmac_out(&hc, u);
+  memcpy(t, u, 32);
+  for (int i = 1; i < PBKDF2_ITER; i++) {
+    br_hmac_init(&hc, &kc, 0);
+    br_hmac_update(&hc, u, 32);
+    br_hmac_out(&hc, u);
+    for (int k = 0; k < 32; k++) t[k] ^= u[k];
+    if ((i & 63) == 0) ESP.wdtFeed();
+  }
+  static const char *hx = "0123456789abcdef";
+  String out = saltHex + "$";
+  for (int k = 0; k < 32; k++) { out += hx[t[k] >> 4]; out += hx[t[k] & 15]; }
+  return out;
+}
+#else
 static String hashPassword(const String &pw, const String &saltHex) {
   SHA256Builder sha;
   PBKDF2_HMACBuilder kdf(&sha, pw, saltHex, PBKDF2_ITER);
@@ -99,6 +136,7 @@ static String hashPassword(const String &pw, const String &saltHex) {
   kdf.calculate();
   return saltHex + "$" + kdf.toString();
 }
+#endif
 static String newHash(const String &pw) {
   char salt[33]; randomHex(salt, 16);
   uint32_t t0 = millis();
@@ -235,7 +273,7 @@ void loop() {
   if (WEBUI_APPROVAL && !down && wasDown && held > 30 && held < 1500) approve("with the " WEBUI_BUTTON_NAME " button");
   wasDown = down;
 
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
 
   // Approval requests time out. Signed difference, read under the lock: a request
   // started on another task a moment ago must not look ~49 days old.
@@ -258,10 +296,10 @@ void loop() {
   }
 }
 
-bool adminSet()            { std::lock_guard<std::mutex> lk(mtx); return s_adminHash.length(); }
+bool adminSet()            { webui::Lock lk(mtx); return s_adminHash.length(); }
 
 void clearPasswords(const char *where) {
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   prefs.remove("admin");
   s_adminHash = "";
   clearSessions();
@@ -272,7 +310,7 @@ void clearPasswords(const char *where) {
 int  buttonStage()         { return s_buttonStage; }
 
 int sessionCount() {
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   int n = 0;
   for (auto &s : s_sess) if (s.tok[0]) n++;
   return n;
@@ -283,7 +321,7 @@ Who whoIs(AsyncWebServerRequest *r) {
   String tok = cookieToken(r);
   if (tok.length() != 32) return w;
   {
-    std::lock_guard<std::mutex> lk(mtx);
+    webui::Lock lk(mtx);
     for (int i = 0; i < MAX_SESSIONS; i++) {
       Session &s = s_sess[i];
       if (s.tok[0] && sameText(s.tok, tok.c_str())) {
@@ -303,7 +341,7 @@ Who whoIs(AsyncWebServerRequest *r) {
 Role roleOf(AsyncWebServerRequest *r) { return whoIs(r).role; }
 
 void signOutUser(int user) {
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   bool any = false;
   for (auto &s : s_sess)
     if (s.tok[0] && s.role == (uint8_t)Role::User && s.user == user) { memset(&s, 0, sizeof(s)); any = true; }
@@ -320,7 +358,7 @@ String setupAdmin(const String &pw, AsyncWebServerResponse *res) {
   String e = checkNewPassword(pw, 8, "Admin");
   if (e.length()) return e;
   String h = newHash(pw);
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   if (s_adminHash.length()) return "An admin password is already set. Sign in instead.";
   s_adminHash = h;
   prefs.putString("admin", h);
@@ -338,7 +376,7 @@ String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res
   const int k = slot >= 0 ? slot : asAdmin ? users::MAX : users::MAX + 1;
   String admin;
   {
-    std::lock_guard<std::mutex> lk(mtx);
+    webui::Lock lk(mtx);
     if (s_lockUntil[k] && (int32_t)(millis() - s_lockUntil[k]) < 0)
       return "Too many wrong passwords. Wait " + String((s_lockUntil[k] - millis()) / 1000 + 1) + " s and try again.";
     admin = s_adminHash;
@@ -359,7 +397,7 @@ String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res
     if (err.isEmpty()) role = Role::User;
   }
 
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   if (role == Role::None) {
     if (++s_fails[k] >= MAX_FAILS) {
       s_fails[k] = 0;
@@ -376,7 +414,7 @@ String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res
 
 String approvalStart(String &idOut) {
   if (!WEBUI_APPROVAL) return "Sign-in by approval isn't available on this device.";
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   if (!s_adminHash.length()) return "Set up the admin password first.";
   randomHex(s_appr.id, 16);          // a newer request replaces an older one
   s_appr.startMs = millis();
@@ -387,7 +425,7 @@ String approvalStart(String &idOut) {
 }
 
 String approvalPoll(const String &id, String &cookieOut) {
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   if (s_appr.state == 0 || id.length() != 32 || !sameText(s_appr.id, id.c_str())) return "expired";
   if (s_appr.state == 1) return "pending";
   cookieOut = cookieFor(s_appr.tok);  // one-time pickup
@@ -395,10 +433,10 @@ String approvalPoll(const String &id, String &cookieOut) {
   return "approved";
 }
 
-bool approvalPending() { std::lock_guard<std::mutex> lk(mtx); return s_appr.state == 1; }
+bool approvalPending() { webui::Lock lk(mtx); return s_appr.state == 1; }
 
 bool approve(const char *where) {
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   if (s_appr.state != 1) return false;
   const int user = WEBUI_APPROVAL_ACCOUNT;
   strcpy(s_appr.tok, newSession(Role::User, user, users::generation(user)));
@@ -410,7 +448,7 @@ bool approve(const char *where) {
 
 void logout(AsyncWebServerRequest *r, AsyncWebServerResponse *res) {
   String tok = cookieToken(r);
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   for (auto &s : s_sess) {
     if (s.tok[0] && sameText(s.tok, tok.c_str())) { memset(&s, 0, sizeof(s)); saveSessions(); logf("signed out"); }
   }
@@ -418,7 +456,7 @@ void logout(AsyncWebServerRequest *r, AsyncWebServerResponse *res) {
 }
 
 void signOutAll() {
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   clearSessions();
   s_appr.state = 0;
   logf("all devices signed out");
@@ -426,19 +464,19 @@ void signOutAll() {
 
 String changeAdminPassword(const String &current, const String &next) {
   String stored;
-  { std::lock_guard<std::mutex> lk(mtx); stored = s_adminHash; }
+  { webui::Lock lk(mtx); stored = s_adminHash; }
   if (!checkPassword(current, stored)) return "Current admin password is wrong.";
   String e = checkNewPassword(next, 8, "Admin");
   if (e.length()) return e;
   String h = newHash(next);
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   s_adminHash = h;
   prefs.putString("admin", h);
   logf("admin password changed");
   return String();
 }
 
-String adminHash()    { std::lock_guard<std::mutex> lk(mtx); return s_adminHash; }
+String adminHash()    { webui::Lock lk(mtx); return s_adminHash; }
 
 bool validHash(const String &h) {
   int d = h.indexOf('$');
@@ -449,7 +487,7 @@ bool validHash(const String &h) {
 
 String importAdminHash(const String &admin) {
   if (!validHash(admin)) return "The backup's admin password entry is damaged.";
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   s_adminHash = admin; prefs.putString("admin", admin);
   logf("admin password restored from a backup");
   return String();
@@ -457,12 +495,12 @@ String importAdminHash(const String &admin) {
 
 String setupFromBackup(const String &admin, AsyncWebServerResponse *res) {
   {
-    std::lock_guard<std::mutex> lk(mtx);
+    webui::Lock lk(mtx);
     if (s_adminHash.length()) return "An admin password is already set. Sign in instead.";
   }
   String e = importAdminHash(admin);
   if (e.length()) return e;
-  std::lock_guard<std::mutex> lk(mtx);
+  webui::Lock lk(mtx);
   setCookie(res, newSession(Role::Admin));
   return String();
 }
