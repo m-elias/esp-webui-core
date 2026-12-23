@@ -137,11 +137,12 @@ shared code, not in one project.
 
 ## Memory
 
-- **The big shared files go out gzipped** (`assets_gz.h`, about a fifth of the
+- **The big shared files go out gzipped** (touch.css, webui.js: `assets_gz.h`, about a fifth of the
   bytes): every request being sent holds up to ~12 KB of send buffers, and a first
   page load fetches several at once. After changing `styles.h` or `pages.h`, run
   `python3 tools/gzip_assets.py`; `test/build.sh` fails if it's out of date, and the
-  device sends the plain file if a gzipped copy doesn't match its source.
+  device sends the plain file if a gzipped copy doesn't match its source. Only files
+  with no project macros spliced in can be gzipped this way (not nav.js or restore.js).
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
 

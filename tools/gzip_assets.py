@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes assets_gz.h: gzipped copies of the big shared files (touch.css, webui.js,
-restore.js), so a page load sends about a fifth of the bytes and holds far less
+"""Writes assets_gz.h: gzipped copies of the big shared files (touch.css and webui.js),
+so a page load sends about a fifth of the bytes and holds far less
 memory while it does.
 
 Run it after changing styles.h or pages.h:   python3 tools/gzip_assets.py
@@ -14,7 +14,9 @@ import gzip, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ASSETS = [("styles.h", "TOUCH_CSS"), ("pages.h", "WEBUI_JS"), ("pages.h", "WEBUI_RESTORE_JS")]
+# Only files that are the same in every project: a raw literal with a project's own
+# macros spliced in (")rawliteral" WEBUI_TABS R"rawliteral(") differs per build.
+ASSETS = [("styles.h", "TOUCH_CSS"), ("pages.h", "WEBUI_JS")]
 
 
 def source(file, name):
@@ -23,6 +25,8 @@ def source(file, name):
                   data, re.S)
     if not m:
         sys.exit(f"{file}: {name} isn't a single raw literal")
+    if b')rawliteral"' in m.group(1):
+        sys.exit(f"{file}: {name} has a project's own pieces spliced in: it can't be gzipped once for all")
     return m.group(1)
 
 

@@ -338,7 +338,9 @@ static void addAssetRoutes() {
   s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/css", TOUCH_CSS, TOUCH_CSS_GZ, ok); });
   s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/javascript", WEBUI_JS, WEBUI_JS_GZ, ok); });
   s_server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_NAV_JS, true); });
-  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/javascript", WEBUI_RESTORE_JS, WEBUI_RESTORE_JS_GZ, ok); });
+  // restore.js carries each project's own pieces (WEBUI_RESTORE_APP_JS...), so it can't
+  // be gzipped here once for all projects; it's only fetched on the Update page.
+  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_RESTORE_JS, true); });
   // Accent colour: a tiny stylesheet after /touch.css, not cached, so a new colour
   // shows on the next page load.
   s_server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
