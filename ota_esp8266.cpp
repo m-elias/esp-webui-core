@@ -56,6 +56,9 @@ static void scanForMarker(const uint8_t *d, size_t n) {
   }
 }
 
+// The ESP8266 Updater has no abort(): end() without evenIfRemaining gives the update up and resets it.
+static void abortUpdate() { Update.end(false); }
+
 static void logf(const char *fmt, ...) {
   char buf[160];
   va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
@@ -91,7 +94,7 @@ String uploadStart(const String &filename, size_t contentLength) {
   if (contentLength && contentLength > room) {
     return "File is too big for the update space (" + String(contentLength / 1024) + " KB > " + String(room / 1024) + " KB).";
   }
-  if (Update.isRunning()) Update.abort();
+  if (Update.isRunning()) abortUpdate();
   Update.runAsync(true);                       // called from the web server's callbacks
   if (!Update.begin(room)) return "Could not start update: " + Update.getErrorString();
   logf("receiving %s (%u bytes)", filename.c_str(), (unsigned)contentLength);
@@ -100,13 +103,13 @@ String uploadStart(const String &filename, size_t contentLength) {
 
 String uploadChunk(uint8_t *data, size_t len, size_t index) {
   if (index == 0 && (len < 8 || data[0] != 0xE9)) {
-    Update.abort();
+    abortUpdate();
     return "This isn't ESP8266 firmware (bad header).";
   }
   scanForMarker(data, len);
   if (Update.write(data, len) != len) {
     String e = "Write failed: " + Update.getErrorString();
-    Update.abort();
+    abortUpdate();
     return e;
   }
   s_bytes += len;
@@ -115,7 +118,7 @@ String uploadChunk(uint8_t *data, size_t len, size_t index) {
 
 String uploadFinish() {
   if (s_newVersion.isEmpty()) {
-    Update.abort();
+    abortUpdate();
     return "This .bin isn't " APP_NAME " firmware (no version marker found).";
   }
   if (!Update.end(true)) {
@@ -127,7 +130,7 @@ String uploadFinish() {
   return "";
 }
 
-void uploadAbort() { if (Update.isRunning()) Update.abort(); }
+void uploadAbort() { if (Update.isRunning()) abortUpdate(); }
 size_t uploadedBytes() { return s_bytes; }
 
 String infoJson() {
