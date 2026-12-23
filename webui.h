@@ -12,6 +12,7 @@
 // like /api/me/password wins over the shared /api/me) and starts the server.
 #pragma once
 #include <Arduino.h>
+#include <functional>
 #include <ESPAsyncWebServer.h>
 #include "auth.h"
 
@@ -41,6 +42,11 @@ struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; uint8_t ico
 // gzip, else `plain` as sendProgmem would. HTML is no-store, other files follow cache.
 void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache);
 void sendJson(AsyncWebServerRequest *r, const String &json);
+// An answer sent in pieces, made one at a time as the connection takes them, so a long
+// list never sits in memory whole. piece(i, out): fill out with piece i (it may stay
+// empty), return false when there are no more. disposition: a download's file name, or null.
+void sendPieces(AsyncWebServerRequest *r, const char *type, std::function<bool(int, String &)> piece,
+                const String &downloadAs = String());
 void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson = String());
 void redirect(AsyncWebServerRequest *r, const String &to);
 String formArg(AsyncWebServerRequest *r, const char *name);
@@ -62,6 +68,9 @@ Need appNeed(const String &url);                  // the project's own pages and
 void appStatus(String &json);                     // add fields to /api/status: ",\"knob\":{...}"
 void appMe(String &json, const auth::Who &who);   // add fields to /api/me
 void appBackup(String &json, bool secrets);       // add the project's part to the backup file
+// Or the project's part in pieces (each starting with ','), sent as they're made: piece i
+// into out, false when done. Default: appBackup() as one piece.
+bool appBackupPiece(int i, String &out, bool secrets);
 void appSignedOut(int user);                      // sign-out: close live connections (-1 = everyone)
 // A firmware upload started (true) or failed / was refused part-way (false); a finished
 // one restarts the device. Runs on the web server's task: set a flag, don't draw here.
@@ -78,6 +87,7 @@ void appNote(const String &line);
 uint32_t memFree();
 uint32_t memLowest();
 uint32_t memBlock();
+uint32_t webStackSpare();   // the least stack the web server's task (async_tcp) has had spare, bytes
 // Web requests being answered right now, e.g. "GET /touch.css (120 ms), GET /api/presets (40 ms)"
 // ("" if none): for memory notes, since a page load is several requests at once.
 String requestsNow();

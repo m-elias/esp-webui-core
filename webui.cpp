@@ -40,6 +40,11 @@ __attribute__((weak)) Need appNeed(const String &) { return Need::Admin; }
 __attribute__((weak)) void appStatus(String &) {}
 __attribute__((weak)) void appMe(String &, const auth::Who &) {}
 __attribute__((weak)) void appBackup(String &, bool) {}
+__attribute__((weak)) bool appBackupPiece(int i, String &out, bool secrets) {
+  if (i) return false;
+  appBackup(out, secrets);
+  return true;
+}
 __attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
@@ -169,6 +174,31 @@ int intArg(AsyncWebServerRequest *r, const char *name, int def) {
 void redirect(AsyncWebServerRequest *r, const String &to) {
   AsyncWebServerResponse *res = r->beginResponse(302, "text/plain", "");
   res->addHeader("Location", to);
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+void sendPieces(AsyncWebServerRequest *r, const char *type, std::function<bool(int, String &)> piece,
+                const String &downloadAs) {
+  struct St { std::function<bool(int, String &)> fn; int i = 0; String cur; size_t off = 0; bool done = false; };
+  auto st = std::make_shared<St>();
+  st->fn = std::move(piece);
+  AsyncWebServerResponse *res = r->beginChunkedResponse(type, [st](uint8_t *buf, size_t max, size_t) -> size_t {
+    size_t n = 0;
+    while (n < max) {
+      if (st->off >= st->cur.length()) {
+        if (st->done) break;
+        st->cur = ""; st->off = 0;
+        if (!st->fn(st->i++, st->cur)) { st->done = true; st->cur = ""; break; }
+        continue;
+      }
+      const size_t k = std::min(max - n, (size_t)st->cur.length() - st->off);
+      memcpy(buf + n, st->cur.c_str() + st->off, k);
+      n += k; st->off += k;
+    }
+    return n;
+  });
+  if (downloadAs.length()) res->addHeader("Content-Disposition", "attachment; filename=\"" + downloadAs + "\"");
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }
@@ -352,8 +382,8 @@ static bool tooLow(AsyncWebServerRequest *r) {
   s_busyCount++;
   if (!s_busyNoted || millis() - s_busyNoted > 10000) {
     s_busyNoted = millis() | 1;
-    const String line = "low: answered busy (free " + String(f / 1024) + " KB, biggest block " + String(b / 1024) +
-                        " KB) to " + r->methodToString() + " " + r->url() + " (" + String(s_busyCount) + " so far)";
+    const String line = "busy (503) to " + String(r->methodToString()) + " " + r->url() + ": free " + String(f / 1024) +
+                        " KB, block " + String(b / 1024) + " KB (" + String(s_busyCount) + " so far)";
     devlog::add("memory", line.c_str());
     appNote("memory: " + line);
   }
@@ -363,12 +393,33 @@ static bool tooLow(AsyncWebServerRequest *r) {
   return true;
 }
 
+// The web server's own task (async_tcp, 16 KB of stack by default): the least it has
+// had spare so far. Noted, with the request just handled, whenever that drops by 256
+// bytes or more, to see what a smaller stack would leave (sign-ins hash passwords there).
+static uint32_t s_stackNoted = 0;
+uint32_t webStackSpare() {
+  static TaskHandle_t t = nullptr;
+  if (!t) t = xTaskGetHandle("async_tcp");
+  return t ? uxTaskGetStackHighWaterMark(t) : 0;   // bytes on the ESP32
+}
+static void stackCheck(AsyncWebServerRequest *r) {
+  const uint32_t s = webStackSpare();
+  if (!s || (s_stackNoted && s + 256 > s_stackNoted)) return;
+  s_stackNoted = s;
+  const String line = "web task stack: " + String(CONFIG_ASYNC_TCP_STACK_SIZE - s) + " of " +
+                      String(CONFIG_ASYNC_TCP_STACK_SIZE) + " bytes used at most, after " +
+                      String(r->methodToString()) + " " + r->url();
+  devlog::add("memory", line.c_str());
+  appNote("memory: " + line);
+}
+
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
   flightAdd(r);
   if (tooLow(r)) return;
   lowCheck(r, "before");
   guardInner(r, next);
   lowCheck(r, "during");
+  stackCheck(r);
 }
 
 static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next) {
@@ -494,18 +545,31 @@ static void addAuthRoutes() {
 // The backup is one JSON file. Restore happens in the browser (/restore.js), which
 // sends the file's parts back through the normal settings APIs, plus
 // /api/restore/secrets for the network and password entries.
-static String backupJson(bool secrets) {
-  String j = "{\"app\":\"" APP_NAME "\",\"format\":" WEBUI_BACKUP_FORMAT;
-  j += ",\"fw\":\"" FW_VERSION "\",\"host\":\"" + net::jsonEscape(net::hostname()) + "\"";
-  j += ",\"accent\":\"" + s_accent + "\"";
-  j += ",\"ip\":" + net::ipBackupJson();       // fixed addresses (by network name)
-  appBackup(j, secrets);
-  if (secrets) {
-    j += ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
-         net::jsonEscape(net::savedPass()) + "\",\"ssid2\":\"" + net::jsonEscape(net::backupSsid()) + "\",\"pass2\":\"" +
-         net::jsonEscape(net::backupPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
+// Sent in pieces (sendPieces): the device's part, then the project's (appBackupPiece),
+// then the secrets and the closing brace.
+static bool backupPiece(int i, String &j, bool secrets, int &app) {
+  if (i == 0) {
+    j = "{\"app\":\"" APP_NAME "\",\"format\":" WEBUI_BACKUP_FORMAT;
+    j += ",\"fw\":\"" FW_VERSION "\",\"host\":\"" + net::jsonEscape(net::hostname()) + "\"";
+    j += ",\"accent\":\"" + s_accent + "\"";
+    j += ",\"ip\":" + net::ipBackupJson();     // fixed addresses (by network name)
+    return true;
   }
-  return j + "}";
+  if (app >= 0) {
+    if (appBackupPiece(app, j, secrets)) { app++; return true; }
+    app = -1;
+  }
+  if (app == -1) {
+    app = -2;
+    if (secrets) {
+      j = ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
+          net::jsonEscape(net::savedPass()) + "\",\"ssid2\":\"" + net::jsonEscape(net::backupSsid()) + "\",\"pass2\":\"" +
+          net::jsonEscape(net::backupPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
+    }
+    j += "}";
+    return true;
+  }
+  return false;
 }
 
 static void addFirmwareRoutes() {
@@ -560,10 +624,9 @@ static void addFirmwareRoutes() {
     });
   s_server.on("/api/backup", HTTP_GET, [](AsyncWebServerRequest *r) {
     const bool secrets = r->hasParam("secrets") && r->getParam("secrets")->value() == "1";
-    AsyncWebServerResponse *res = r->beginResponse(200, "application/json", backupJson(secrets));
-    res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-backup.json\"");
-    res->addHeader("Cache-Control", "no-store");
-    r->send(res);
+    auto app = std::make_shared<int>(0);
+    sendPieces(r, "application/json", [secrets, app](int i, String &out) { return backupPiece(i, out, secrets, *app); },
+               net::hostname() + "-backup.json");
   });
   s_server.on("/api/restore/secrets", HTTP_POST, [](AsyncWebServerRequest *r) {
     String e;

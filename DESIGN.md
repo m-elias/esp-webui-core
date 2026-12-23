@@ -154,6 +154,11 @@ shared code, not in one project.
 - **Pages refresh through `wuiEvery(fn, ms, first)`**, never `setInterval`: it waits for
   each answer before the next wait, stops while the tab is hidden and refreshes as soon
   as it's shown again, so a phone in a pocket or a slow answer never piles up requests.
+- **Long answers go out in pieces** (`sendPieces()`): a list or the backup is made a
+  piece at a time as the connection takes it, never as one big String. A project's
+  backup part can come in pieces too (`appBackupPiece()`).
+- **The web task's stack is watched**: `webStackSpare()`, and a note whenever the most
+  async_tcp has used grows by 256 bytes, with the request that came with it.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
 
