@@ -343,8 +343,29 @@ String requestsNow() {
   return o;
 }
 
+// Too little memory to answer safely: "busy" (a few bytes) rather than start a response
+// that may not fit. Noted at most every 10 s.
+static uint32_t s_busyNoted = 0, s_busyCount = 0;
+static bool tooLow(AsyncWebServerRequest *r) {
+  const uint32_t f = memFree(), b = memBlock();
+  if (f >= WEBUI_LOW_FREE && b >= WEBUI_LOW_BLOCK) return false;
+  s_busyCount++;
+  if (!s_busyNoted || millis() - s_busyNoted > 10000) {
+    s_busyNoted = millis() | 1;
+    const String line = "low: answered busy (free " + String(f / 1024) + " KB, biggest block " + String(b / 1024) +
+                        " KB) to " + r->methodToString() + " " + r->url() + " (" + String(s_busyCount) + " so far)";
+    devlog::add("memory", line.c_str());
+    appNote("memory: " + line);
+  }
+  AsyncWebServerResponse *res = r->beginResponse(503, "text/plain", "Busy: try again in a moment.");
+  res->addHeader("Retry-After", "1");
+  r->send(res);
+  return true;
+}
+
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
   flightAdd(r);
+  if (tooLow(r)) return;
   lowCheck(r, "before");
   guardInner(r, next);
   lowCheck(r, "during");

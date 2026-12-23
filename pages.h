@@ -371,9 +371,9 @@ async function saveIp(){
   else if(ipCfg.cur.via==k) msg(fixed?'Saved. The device is now at '+d.ip+'.':'Saved. The device gets its address from the router again. Find it at http://'+(last?last.host:'')+'.local/',true);
   else msg('Saved. It\'s used the next time the device connects that way.',true);
 }
-ipLoad(true); setInterval(()=>{ if(!document.hidden) ipLoad(false); },5000);
+ipLoad(true); wuiEvery(()=>ipLoad(false),5000);
 
-load(); setInterval(load,2000);
+load(); wuiEvery(load,2000);
 </script></body></html>)rawliteral";
 
 const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"rawliteral(
@@ -552,7 +552,7 @@ async function rollback(){
   const r=await fetch('/api/fw/rollback',{method:'POST'});
   if(r.ok){ $('upBtn').disabled=true; $('progWrap').style.display='none'; follow(prev,prevSlot); } else msg(await r.text(),false);
 }
-load(); setInterval(()=>{ if(!busy) load(); },5000);
+load(); wuiEvery(()=>busy?0:load(),5000);
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 // ---- backup / restore ----
 function downloadBackup(){ location.href='/api/backup'+($('bkSecrets').checked?'?secrets=1':''); }
@@ -702,6 +702,17 @@ names().then(()=>$('pw').focus());
 // scroll kept on Back, the signal bar, and the shared cards' code (wui).
 const char WEBUI_JS[] PROGMEM = R"rawliteral(
 var quietLost=false;
+/* One refresh timer for every page: each job runs, waits for its answer, then waits ms
+   before the next; all stop while the tab is hidden, and run straight away when it's
+   shown again. wuiEvery(fn,ms,first) -> job with .stop(); first = delay of the first run. */
+var wuiJobs=[];
+function wuiEvery(fn,ms,first){const j={t:null,run:false,off:false};
+j.go=async()=>{j.t=null;if(j.off||document.hidden)return;j.run=true;try{await fn();}catch(e){}j.run=false;
+if(!j.off&&!document.hidden)j.t=setTimeout(j.go,ms);};
+j.stop=()=>{j.off=true;clearTimeout(j.t);j.t=null;};
+wuiJobs.push(j);j.t=setTimeout(j.go,first==null?ms:first);return j;}
+document.addEventListener('visibilitychange',()=>wuiJobs.forEach(j=>{
+if(document.hidden){clearTimeout(j.t);j.t=null;}else if(!j.off&&!j.run&&!j.t)j.go();}));
 /* "Lost contact" banner: only when requests keep failing for 2 s (one refused request,
    e.g. while the device is busy serving a page, or one cut off by leaving the page,
    isn't lost contact). */
@@ -721,6 +732,9 @@ try{r=await f(u,o);}catch(e){
   if(get&&!wuiLeaving&&e.name!='TimeoutError'&&e.name!='AbortError'){await new Promise(z=>setTimeout(z,400));
     try{r=await f(u,{...o,signal:AbortSignal.timeout(6000)});}catch(e2){lostContact(true);throw e2;}}
   else{lostContact(true);throw e;}}
+/* "busy" (the device is short of memory for a moment): a read is tried again, twice */
+for(let k=0;get&&r.status==503&&k<2&&!wuiLeaving;k++){await new Promise(z=>setTimeout(z,600+k*600));
+  try{r=await f(u,{...o,signal:AbortSignal.timeout(6000)});}catch(e){break;}}
 lostContact(false);
 if(r.status==401&&!location.pathname.startsWith('/login'))
 location.href='/login?next='+encodeURIComponent(location.pathname);return r;};
@@ -1014,10 +1028,10 @@ const wuiTiles=(function(){
     const l=fails>=2; if(l!==lost){ lost=l; render(); }
   }
   function showBar(el){
-    bar=el; clearInterval(timer);
+    bar=el; if(timer) timer.stop(); timer=null;
     if(!el) return;
-    render(); setTimeout(tick,1200);   // let the page's own requests go first
-    timer=setInterval(()=>{ if(pins().length) tick(); },3000);
+    render();
+    timer=wuiEvery(()=>pins().length?tick():0,3000,1200);   // first after 1.2 s: the page's own requests go first
   }
   document.addEventListener('DOMContentLoaded',build);
   return {def, fill, showBar, pins};
@@ -1114,7 +1128,7 @@ const wui={
   resetAccent(){ wui.$('wuiAccent').value=wui.accentDefault; wui.$('wuiAccentHex').value=wui.accentDefault; wui.previewAccent(); wui.saveAccent(); },
 };
 document.addEventListener('DOMContentLoaded',()=>{
-  if(wui.$('wuiSess')){ wui.loadMe(); setInterval(wui.loadMe,5000); }
+  if(wui.$('wuiSess')){ wui.loadMe(); wuiEvery(wui.loadMe,5000); }
   if(wui.$('wuiAccent')) wui.loadAccent();
   if(wui.$('wuiIconCard')) wui.loadIcon();
 });

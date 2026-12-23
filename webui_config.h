@@ -32,6 +32,15 @@
 #define WEBUI_LOG_LINES 40
 #endif
 
+// Low memory: below either limit a request is answered 503 "busy" before any of its
+// response is built (webui.js tries a read again shortly). Bytes of the internal heap.
+#ifndef WEBUI_LOW_FREE
+#define WEBUI_LOW_FREE 16384        // free memory
+#endif
+#ifndef WEBUI_LOW_BLOCK
+#define WEBUI_LOW_BLOCK 6144        // biggest free block (a send buffer needs one piece)
+#endif
+
 #ifndef WEBUI_ACCENT
 #define WEBUI_ACCENT "#4a8fcc"      // default accent colour (Settings > Appearance)
 #endif

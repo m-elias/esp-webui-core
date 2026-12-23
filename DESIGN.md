@@ -147,6 +147,13 @@ shared code, not in one project.
   build makes (`tools/gzip_assets.py --out <header> NAME=<file>...`), and sends them
   with `webui::sendGzip()`. ICONVER0 is kept in uncompressed blocks, so the icon
   version still goes in as the page is sent.
+- **Too little memory: answer "busy".** Below `WEBUI_LOW_FREE` free or
+  `WEBUI_LOW_BLOCK` biggest block, every request gets a short 503 before any of its
+  answer is built; `webui.js` tries a read (GET) twice more, 0.6 s then 1.2 s later.
+  A device with its own memory guard keeps it; this one is the floor for all.
+- **Pages refresh through `wuiEvery(fn, ms, first)`**, never `setInterval`: it waits for
+  each answer before the next wait, stops while the tab is hidden and refreshes as soon
+  as it's shown again, so a phone in a pocket or a slow answer never piles up requests.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
 
