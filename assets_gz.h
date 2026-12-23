@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Arduino.h>
-
-namespace webui {
-
-struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; };
+#include "webui.h"
 
 // TOUCH_CSS: 31654 bytes, 8710 gzipped
 static const uint8_t TOUCH_CSS_GZ_DATA[] PROGMEM = {
@@ -373,7 +370,7 @@ static const uint8_t TOUCH_CSS_GZ_DATA[] PROGMEM = {
   72,35,126,176,216,85,24,38,102,12,161,245,46,23,95,105,120,204,139,169,253,59,143,166,
   214,22,217,15,16,199,231,125,174,51,210,80,254,15,176,249,137,8,166,123,0,0,
 };
-static const GzAsset TOUCH_CSS_GZ = { 31654u, 0x96305F82u, 8710u, TOUCH_CSS_GZ_DATA };
+static const webui::GzAsset TOUCH_CSS_GZ = { 31654u, 0x96305F82u, 8710u, TOUCH_CSS_GZ_DATA, 0, { 0u, 0u, 0u, 0u } };
 
 // WEBUI_JS: 27385 bytes, 10444 gzipped
 static const uint8_t WEBUI_JS_GZ_DATA[] PROGMEM = {
@@ -814,6 +811,5 @@ static const uint8_t WEBUI_JS_GZ_DATA[] PROGMEM = {
   148,96,74,76,55,155,146,36,122,41,59,68,55,165,211,29,146,164,255,7,2,15,199,175,
   249,106,0,0,
 };
-static const GzAsset WEBUI_JS_GZ = { 27385u, 0xD3DFAE99u, 10444u, WEBUI_JS_GZ_DATA };
+static const webui::GzAsset WEBUI_JS_GZ = { 27385u, 0xD3DFAE99u, 10444u, WEBUI_JS_GZ_DATA, 0, { 0u, 0u, 0u, 0u } };
 
-}  // namespace webui

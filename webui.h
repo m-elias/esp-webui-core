@@ -33,6 +33,13 @@ void factoryReset();
 // ---- helpers for the project's routes ---------------------------------------------
 void sendPage(AsyncWebServerRequest *r, const char *html);              // no-store HTML from flash
 void sendProgmem(AsyncWebServerRequest *r, const char *type, const char *data, bool cache);
+// A gzipped copy of a file, made at build time by tools/gzip_assets.py (about a fifth
+// of the bytes, so a page load holds far less memory). iconAt: where each ICONVER0
+// sits in the gzipped bytes (stored uncompressed, so the icon version goes in as sent).
+struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; uint8_t icons; uint32_t iconAt[4]; };
+// Sends the gzipped copy of `plain` if it matches (checked once) and the browser takes
+// gzip, else `plain` as sendProgmem would. HTML is no-store, other files follow cache.
+void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache);
 void sendJson(AsyncWebServerRequest *r, const String &json);
 void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson = String());
 void redirect(AsyncWebServerRequest *r, const String &to);

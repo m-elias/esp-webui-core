@@ -91,34 +91,70 @@ static const char *cacheFor(AsyncWebServerRequest *r) {
   return r->hasParam("v") ? "public, max-age=31536000, immutable" : "max-age=86400";
 }
 
-// One of the big shared files, gzipped (assets_gz.h): about a fifth of the bytes, so a
-// page load holds far less memory in send buffers. The gzipped copy is checked against
-// its source once (length and hash); if they differ (assets_gz.h not regenerated after
-// an edit) or the browser can't take gzip, the plain file goes out instead.
+// Gzipped copies (GzAsset, tools/gzip_assets.py). Each is checked against the text it
+// was made from the first time it's sent (length and hash); if they differ (a copy not
+// regenerated after an edit) or the browser can't take gzip, the plain text goes out.
 static uint32_t fnv1a(const char *s, size_t n) {
   uint32_t h = 0x811C9DC5;
   for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)pgm_read_byte(s + i)) * 0x01000193;
   return h;
 }
-static void sendStatic(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, int8_t &ok) {
-  if (ok < 0) {
-    const size_t n = strlen_P(plain);
-    ok = n == gz.srcLen && fnv1a(plain, n) == gz.srcHash;
-    if (!ok) devlog::add("web", "a gzipped file doesn't match its source: sending it plain (run tools/gzip_assets.py)");
+static bool gzMatches(const char *plain, const GzAsset &gz) {
+  static const GzAsset *seen[24]; static bool good[24]; static int n = 0;
+  for (int i = 0; i < n; i++) if (seen[i] == &gz) return good[i];
+  const size_t len = strlen_P(plain);
+  const bool ok = len == gz.srcLen && fnv1a(plain, len) == gz.srcHash;
+  if (!ok) devlog::add("web", "a gzipped file doesn't match its source: sending it plain (run tools/gzip_assets.py)");
+  if (n < 24) { seen[n] = &gz; good[n] = ok; n++; }
+  return ok;
+}
+static uint32_t crc32Step(uint32_t c, uint8_t b) {
+  c ^= b;
+  for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  return c;
+}
+void sendGzip(AsyncWebServerRequest *req, const char *type, const char *plain, const GzAsset &gz, bool cache) {
+  const bool html = !strcmp(type, "text/html");
+  const AsyncWebHeader *ae = req->getHeader("Accept-Encoding");
+  if (!ae || ae->value().indexOf("gzip") < 0 || !gzMatches(plain, gz)) { sendProgmem(req, type, plain, cache && !html); return; }
+  AsyncWebServerResponse *res;
+  if (!gz.icons) res = req->beginResponse(200, type, gz.gz, gz.gzLen);
+  else {
+    // The icon version goes into the stored blocks, and the CRC at the end is redone
+    // for the text with it in (the plain text from flash, about 1 ms per 10 KB).
+    struct Patch { const GzAsset *gz; char ver[9]; uint8_t crc[4]; };
+    auto p = std::make_shared<Patch>();
+    p->gz = &gz;
+    snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(iconVersion() % 100000000UL));
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < gz.srcLen;) {
+      if (plain[i] == 'I' && i + 8 <= gz.srcLen && !strncmp(plain + i, "ICONVER0", 8)) {
+        for (int k = 0; k < 8; k++) c = crc32Step(c, (uint8_t)p->ver[k]);
+        i += 8;
+      } else c = crc32Step(c, (uint8_t)pgm_read_byte(plain + i++));
+    }
+    c = ~c;
+    for (int k = 0; k < 4; k++) p->crc[k] = (uint8_t)(c >> (8 * k));
+    res = req->beginResponse(type, gz.gzLen, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+      const GzAsset &g = *p->gz;
+      const size_t n = std::min(maxLen, (size_t)g.gzLen - index);
+      memcpy_P(buf, g.gz + index, n);
+      for (int t = 0; t < g.icons; t++)
+        for (int k = 0; k < 8; k++) {
+          const size_t pos = g.iconAt[t] + k;
+          if (pos >= index && pos < index + n) buf[pos - index] = p->ver[k];
+        }
+      for (int k = 0; k < 4; k++) {                       // CRC32: the 8th to 5th last bytes
+        const size_t pos = g.gzLen - 8 + k;
+        if (pos >= index && pos < index + n) buf[pos - index] = p->crc[k];
+      }
+      return n;
+    });
   }
-  const AsyncWebHeader *ae = r->getHeader("Accept-Encoding");
-  if (!ok || !ae || ae->value().indexOf("gzip") < 0) {
-    AsyncWebServerResponse *res = r->beginResponse(200, type, (const uint8_t *)plain, strlen_P(plain));
-    res->addHeader("Cache-Control", cacheFor(r));
-    res->addHeader("Vary", "Accept-Encoding");
-    r->send(res);
-    return;
-  }
-  AsyncWebServerResponse *res = r->beginResponse(200, type, gz.gz, gz.gzLen);
   res->addHeader("Content-Encoding", "gzip");
-  res->addHeader("Cache-Control", cacheFor(r));
+  res->addHeader("Cache-Control", html ? "no-store" : cache ? cacheFor(req) : "no-store");
   res->addHeader("Vary", "Accept-Encoding");
-  r->send(res);
+  req->send(res);
 }
 
 String formArg(AsyncWebServerRequest *req, const char *name) {
@@ -335,8 +371,8 @@ static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next) {
 // ---- routes ----------------------------------------------------------------------------
 
 static void addAssetRoutes() {
-  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/css", TOUCH_CSS, TOUCH_CSS_GZ, ok); });
-  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/javascript", WEBUI_JS, WEBUI_JS_GZ, ok); });
+  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { sendGzip(r, "text/css", TOUCH_CSS, TOUCH_CSS_GZ, true); });
+  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendGzip(r, "text/javascript", WEBUI_JS, WEBUI_JS_GZ, true); });
   s_server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_NAV_JS, true); });
   // restore.js carries each project's own pieces (WEBUI_RESTORE_APP_JS...), so it can't
   // be gzipped here once for all projects; it's only fetched on the Update page.

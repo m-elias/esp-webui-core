@@ -143,6 +143,10 @@ shared code, not in one project.
   `python3 tools/gzip_assets.py`; `test/build.sh` fails if it's out of date, and the
   device sends the plain file if a gzipped copy doesn't match its source. Only files
   with no project macros spliced in can be gzipped this way (not nav.js or restore.js).
+- **A project gzips its own big pages and files too**, at build time from the text its
+  build makes (`tools/gzip_assets.py --out <header> NAME=<file>...`), and sends them
+  with `webui::sendGzip()`. ICONVER0 is kept in uncompressed blocks, so the icon
+  version still goes in as the page is sent.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
 
