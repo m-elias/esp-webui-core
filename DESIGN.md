@@ -129,6 +129,21 @@ shared code, not in one project.
 
 - Firmware versions show as `v0.3.27` everywhere (`fwv()` in /webui.js adds the `v`
   if the build didn't), and builds are named the same way.
+- **Shared files carry the firmware version** (`/touch.css?v=` + `FW_VERSION`, the
+  same for scripts). An address with `?v=` is kept by browsers for good, so a page
+  load after the first only fetches the page and its data; a firmware update gives
+  new addresses. So every build gets its own version name (`-2`, `-3`... for test
+  builds), or browsers keep the previous build's files.
+
+## Memory
+
+- **The big shared files go out gzipped** (`assets_gz.h`, about a fifth of the
+  bytes): every request being sent holds up to ~12 KB of send buffers, and a first
+  page load fetches several at once. After changing `styles.h` or `pages.h`, run
+  `python3 tools/gzip_assets.py`; `test/build.sh` fails if it's out of date, and the
+  device sends the plain file if a gzipped copy doesn't match its source.
+- **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
+  being answered, for a project's own notes on sudden drops.
 
 ## Wording
 

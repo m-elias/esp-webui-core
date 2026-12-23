@@ -3,6 +3,7 @@
 # a project holds it). Usage: test/build.sh [fqbn ...]
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+python3 "$here/tools/gzip_assets.py" --check   # gzipped copies of touch.css / webui.js / restore.js
 boards=("$@")
 [ ${#boards[@]} -gt 0 ] || boards=("esp32:esp32:esp32" "esp32:esp32:esp32s3")
 for ex in "$here"/examples/*/; do

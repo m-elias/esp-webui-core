@@ -71,6 +71,9 @@ void appNote(const String &line);
 uint32_t memFree();
 uint32_t memLowest();
 uint32_t memBlock();
+// Web requests being answered right now, e.g. "GET /touch.css (120 ms), GET /api/presets (40 ms)"
+// ("" if none): for memory notes, since a page load is several requests at once.
+String requestsNow();
 const AppIcons *appIcons();                       // the project's icons (default: none)
 void appBeforeRestart();                          // just before any restart the library does (update,
                                                   // Wi-Fi change, restart button, factory reset): e.g.

@@ -13,6 +13,7 @@
 #include "accounts.h"
 #include "styles.h"
 #include "pages.h"
+#include "assets_gz.h"
 #include <Preferences.h>
 #include <WiFi.h>
 #include <memory>
@@ -50,6 +51,8 @@ uint32_t memBlock()  { return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT |
 
 // ---- helpers ----------------------------------------------------------------------
 
+static const char *cacheFor(AsyncWebServerRequest *r);
+
 void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
   if (!strcmp(type, "text/html") && strstr(data, "ICONVER0")) {
     // Home-screen icon links carry the icon version in place of ICONVER0, so a browser
@@ -70,16 +73,53 @@ void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data,
         }
       return n;
     });
-    r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+    r->addHeader("Cache-Control", cache ? cacheFor(req) : "no-store");
     req->send(r);
     return;
   }
   AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
-  r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+  r->addHeader("Cache-Control", cache ? cacheFor(req) : "no-store");
   req->send(r);
 }
 
 void sendPage(AsyncWebServerRequest *r, const char *html) { sendProgmem(r, "text/html", html, false); }
+
+// Pages ask for the shared files with the firmware version in the address
+// ("/touch.css?v=1.2.3"), so such an answer never changes: browsers may keep it for
+// good, and fetch it again only after a firmware update (new address).
+static const char *cacheFor(AsyncWebServerRequest *r) {
+  return r->hasParam("v") ? "public, max-age=31536000, immutable" : "max-age=86400";
+}
+
+// One of the big shared files, gzipped (assets_gz.h): about a fifth of the bytes, so a
+// page load holds far less memory in send buffers. The gzipped copy is checked against
+// its source once (length and hash); if they differ (assets_gz.h not regenerated after
+// an edit) or the browser can't take gzip, the plain file goes out instead.
+static uint32_t fnv1a(const char *s, size_t n) {
+  uint32_t h = 0x811C9DC5;
+  for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)pgm_read_byte(s + i)) * 0x01000193;
+  return h;
+}
+static void sendStatic(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, int8_t &ok) {
+  if (ok < 0) {
+    const size_t n = strlen_P(plain);
+    ok = n == gz.srcLen && fnv1a(plain, n) == gz.srcHash;
+    if (!ok) devlog::add("web", "a gzipped file doesn't match its source: sending it plain (run tools/gzip_assets.py)");
+  }
+  const AsyncWebHeader *ae = r->getHeader("Accept-Encoding");
+  if (!ok || !ae || ae->value().indexOf("gzip") < 0) {
+    AsyncWebServerResponse *res = r->beginResponse(200, type, (const uint8_t *)plain, strlen_P(plain));
+    res->addHeader("Cache-Control", cacheFor(r));
+    res->addHeader("Vary", "Accept-Encoding");
+    r->send(res);
+    return;
+  }
+  AsyncWebServerResponse *res = r->beginResponse(200, type, gz.gz, gz.gzLen);
+  res->addHeader("Content-Encoding", "gzip");
+  res->addHeader("Cache-Control", cacheFor(r));
+  res->addHeader("Vary", "Accept-Encoding");
+  r->send(res);
+}
 
 String formArg(AsyncWebServerRequest *req, const char *name) {
   return req->hasParam(name, true) ? req->getParam(name, true)->value() : String();
@@ -225,7 +265,50 @@ static void lowCheck(AsyncWebServerRequest *r, const char *when) {
   appNote("memory: " + line);
 }
 
+// Requests being answered right now (for memory notes: a page load is several at once).
+// An entry ends when its connection closes, or after 10 s at the latest.
+struct Flight { const void *req; uint32_t at; char what[44]; };
+static Flight s_flight[8];
+static portMUX_TYPE s_flightMux = portMUX_INITIALIZER_UNLOCKED;
+static constexpr uint32_t FLIGHT_MAX_MS = 10000;
+
+static void flightAdd(AsyncWebServerRequest *r) {
+  char w[44];
+  snprintf(w, sizeof(w), "%s %s", r->methodToString(), r->url().c_str());
+  const uint32_t now = millis();
+  portENTER_CRITICAL(&s_flightMux);
+  int k = 0;
+  for (int i = 0; i < 8; i++) {
+    if (!s_flight[i].req || now - s_flight[i].at > FLIGHT_MAX_MS) { k = i; break; }
+    if ((int32_t)(s_flight[i].at - s_flight[k].at) < 0) k = i;   // all busy: reuse the oldest
+  }
+  s_flight[k].req = r; s_flight[k].at = now;
+  memcpy(s_flight[k].what, w, sizeof(w));
+  portEXIT_CRITICAL(&s_flightMux);
+  r->onDisconnect([r]() {
+    portENTER_CRITICAL(&s_flightMux);
+    for (auto &f : s_flight) if (f.req == r) f.req = nullptr;
+    portEXIT_CRITICAL(&s_flightMux);
+  });
+}
+
+String requestsNow() {
+  Flight copy[8];
+  portENTER_CRITICAL(&s_flightMux);
+  memcpy(copy, s_flight, sizeof(copy));
+  portEXIT_CRITICAL(&s_flightMux);
+  const uint32_t now = millis();
+  String o;
+  for (auto &f : copy) {
+    if (!f.req || now - f.at > FLIGHT_MAX_MS) continue;
+    if (o.length()) o += ", ";
+    o += String(f.what) + " (" + String(now - f.at) + " ms)";
+  }
+  return o;
+}
+
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
+  flightAdd(r);
   lowCheck(r, "before");
   guardInner(r, next);
   lowCheck(r, "during");
@@ -252,10 +335,10 @@ static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next) {
 // ---- routes ----------------------------------------------------------------------------
 
 static void addAssetRoutes() {
-  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/css", TOUCH_CSS, true); });
-  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_JS, true); });
+  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/css", TOUCH_CSS, TOUCH_CSS_GZ, ok); });
+  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/javascript", WEBUI_JS, WEBUI_JS_GZ, ok); });
   s_server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_NAV_JS, true); });
-  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_RESTORE_JS, true); });
+  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { static int8_t ok = -1; sendStatic(r, "text/javascript", WEBUI_RESTORE_JS, WEBUI_RESTORE_JS_GZ, ok); });
   // Accent colour: a tiny stylesheet after /touch.css, not cached, so a new colour
   // shows on the next page load.
   s_server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
