@@ -143,7 +143,14 @@ void begin() {
   const uint8_t reason = (uint8_t)esp_reset_reason();
   Rec now = {};
   now.reason = reason;
-  if (reason != ESP_RST_POWERON && reason != ESP_RST_BROWNOUT && rtcValid()) {
+  // The plain ESP32 often reports a power-up as a watchdog reset (RTCWDT_RTC_RESET),
+  // e.g. when it's plugged back in. A real hang keeps the RTC notes of the run before;
+  // a power-up has none. So a "watchdog" with no notes was the power coming on.
+  if (reason == ESP_RST_WDT && !rtcValid()) {
+    now.reason = ESP_RST_POWERON;
+    devlog::add("restart", "power on (the chip reported it as a watchdog reset)");
+  }
+  if (now.reason != ESP_RST_POWERON && reason != ESP_RST_BROWNOUT && rtcValid()) {
     now.known = 1;
     now.upSec = s_rtc.upSec;
     now.minHeap = s_rtc.minHeap;
