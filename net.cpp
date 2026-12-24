@@ -541,6 +541,11 @@ void loop() {
       logf("hotspot: ip %s, %d station(s), dhcp server %s, mode %d, channel %d",
            IPAddress(ai.ip.addr).toString().c_str(), (int)WiFi.softAPgetStationNum(),
            wifi_softap_dhcps_status() == DHCP_STARTED ? "running" : "NOT running", (int)WiFi.getMode(), (int)WiFi.channel());
+      struct station_info *si = wifi_softap_get_station_info();   // each phone and the address it was given
+      for (struct station_info *q = si; q; q = STAILQ_NEXT(q, next))
+        logf("hotspot:   %02X:%02X:%02X:%02X:%02X:%02X has %s", q->bssid[0], q->bssid[1], q->bssid[2], q->bssid[3], q->bssid[4], q->bssid[5],
+             IPAddress(q->ip.addr).toString().c_str());
+      wifi_softap_free_station_info();
     }
   }
 #endif

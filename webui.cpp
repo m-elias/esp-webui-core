@@ -75,8 +75,23 @@ uint32_t memBlock()  { return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT |
 
 static const char *cacheFor(AsyncWebServerRequest *r);
 
+// The next "ICONVER0" at or after `from` in text held in flash (null if none). On the ESP8266
+// flash can't be read a byte at a time like RAM, and strstr_P wants the text in RAM and the
+// word in flash (the other way round), so it reads with pgm_read_byte.
+static const char *findIconVer(const char *from) {
+#if WEBUI_ESP8266
+  for (const char *p = from;; p++) {
+    const uint8_t c = pgm_read_byte(p);
+    if (!c) return nullptr;
+    if (c == 'I' && !strncmp_P("ICONVER0", p, 8)) return p;
+  }
+#else
+  return strstr(from, "ICONVER0");
+#endif
+}
+
 void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
-  if (!strcmp(type, "text/html") && strstr_P(data, "ICONVER0")) {
+  if (!strcmp(type, "text/html") && findIconVer(data)) {
     // Home-screen icon links carry the icon version in place of ICONVER0, so a browser
     // that kept an old icon fetches the new one. Same length in and out, so the page
     // still streams straight from flash.
@@ -84,7 +99,7 @@ void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data,
     auto p = std::make_shared<Patch>();
     p->data = data; p->len = strlen_P(data); p->n = 0;
     snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(iconVersion() % 100000000UL));
-    for (const char *f = strstr_P(data, "ICONVER0"); f && p->n < 4; f = strstr_P(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
+    for (const char *f = findIconVer(data); f && p->n < 4; f = findIconVer(f + 8)) p->at[p->n++] = f - data;
     AsyncWebServerResponse *r = req->beginResponse(type, p->len, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
       const size_t n = std::min(maxLen, p->len - index);
       WEBUI_MEMCPY_P(buf, p->data + index, n);
