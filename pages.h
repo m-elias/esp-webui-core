@@ -1020,7 +1020,8 @@ const wuiTiles=(function(){
   }
   async function tick(){
     const need=new Set();
-    pins().forEach(k=>{ const d=D[k]; if(!d) return; const c=latest(d); if(!c||Date.now()-c.t>2500) need.add(srcs(d)[0]); });
+    // a source the page itself filled lately (its own refresh) isn't fetched again
+    pins().forEach(k=>{ const d=D[k]; if(!d) return; const c=latest(d); if(!c||Date.now()-c.t>5500) need.add(srcs(d)[0]); });
     let bad=false;
     await Promise.all([...need].map(async s=>{
       try{ const r=await fetch(s,{cache:'no-store'}); if(!r.ok) throw 0; fill(s,await r.json()); }catch(e){ bad=true; }
@@ -1032,7 +1033,7 @@ const wuiTiles=(function(){
     bar=el; if(timer) timer.stop(); timer=null;
     if(!el) return;
     render();
-    timer=wuiEvery(()=>pins().length?tick():0,3000,1200);   // first after 1.2 s: the page's own requests go first
+    timer=wuiEvery(()=>pins().length?tick():0,3000,3000);   // first after 3 s: the page's own requests go first
   }
   document.addEventListener('DOMContentLoaded',build);
   return {def, fill, showBar, pins};

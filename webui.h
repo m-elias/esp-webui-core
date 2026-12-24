@@ -43,7 +43,8 @@ struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; uint8_t ico
 void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache);
 // A larger answer (a file from flash or LittleFS): fn builds and sends it when a turn is free
 // (WEBUI_MAX_SENDING), straight away if taking turns is off. Until then the request waits,
-// paused; after WEBUI_TURN_WAIT_MS it gets "busy". sendPage, sendProgmem and sendGzip use it.
+// paused; after WEBUI_TURN_WAIT_MS it gets "busy". sendPage, sendProgmem, sendGzip, sendJson
+// and sendPieces use it.
 void sendInTurn(AsyncWebServerRequest *r, std::function<void(AsyncWebServerRequest *)> fn);
 void sendJson(AsyncWebServerRequest *r, const String &json);
 void sendJson(AsyncWebServerRequest *r, String &&json);        // a temporary: sent without a copy

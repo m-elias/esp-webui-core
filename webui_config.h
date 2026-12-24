@@ -67,13 +67,13 @@
 #endif
 #endif
 
-// Larger answers (pages, styles, scripts, icons) take turns: at most WEBUI_MAX_SENDING go out
+// Answers (pages, styles, scripts, icons, JSON) take turns: at most WEBUI_MAX_SENDING go out
 // at once and the rest wait their turn (up to WEBUI_TURN_WAIT_MS, then "busy"), instead of all
 // holding send buffers together. Two browsers loading pages ask for ~16 files at once, which the
 // ESP8266's ~40 KB can't hold. 0 = off (every answer goes out straight away).
 #ifndef WEBUI_MAX_SENDING
 #if defined(ESP8266)
-#define WEBUI_MAX_SENDING 3
+#define WEBUI_MAX_SENDING 2
 #else
 #define WEBUI_MAX_SENDING 0
 #endif

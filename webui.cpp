@@ -314,7 +314,9 @@ void sendPieces(AsyncWebServerRequest *r, const char *type, std::function<bool(i
   struct St { std::function<bool(int, String &)> fn; int i = 0; String cur; size_t off = 0; bool done = false; };
   auto st = std::make_shared<St>();
   st->fn = std::move(piece);
-  AsyncWebServerResponse *res = r->beginChunkedResponse(type, [st](uint8_t *buf, size_t max, size_t) -> size_t {
+  const String name = downloadAs;
+  sendInTurn(r, [st, type, name](AsyncWebServerRequest *q) {
+  AsyncWebServerResponse *res = q->beginChunkedResponse(type, [st](uint8_t *buf, size_t max, size_t) -> size_t {
     size_t n = 0;
     while (n < max) {
       if (st->off >= st->cur.length()) {
@@ -329,27 +331,27 @@ void sendPieces(AsyncWebServerRequest *r, const char *type, std::function<bool(i
     }
     return n;
   });
-  if (downloadAs.length()) res->addHeader("Content-Disposition", "attachment; filename=\"" + downloadAs + "\"");
+  if (name.length()) res->addHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
   res->addHeader("Cache-Control", "no-store");
-  r->send(res);
+  q->send(res);
+  });
 }
 
-void sendJson(AsyncWebServerRequest *r, const String &j) {
-  AsyncWebServerResponse *res = r->beginResponse(200, "application/json", j);
-  res->addHeader("Cache-Control", "no-store");
-  r->send(res);
-}
-// A JSON just made (a temporary): the answer sends from that String itself, not a copy of it.
+void sendJson(AsyncWebServerRequest *r, const String &j) { sendJson(r, String(j)); }
+// A JSON just made (a temporary): the answer sends from that String itself, not a copy of
+// it, and takes its turn like a file (its send buffers are the same size).
 void sendJson(AsyncWebServerRequest *r, String &&j) {
   auto s = std::make_shared<String>(std::move(j));
-  AsyncWebServerResponse *res = r->beginResponse("application/json", s->length(),
-      [s](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
-        const size_t n = std::min(maxLen, (size_t)s->length() - index);
-        memcpy(buf, s->c_str() + index, n);
-        return n;
-      });
-  res->addHeader("Cache-Control", "no-store");
-  r->send(res);
+  sendInTurn(r, [s](AsyncWebServerRequest *q) {
+    AsyncWebServerResponse *res = q->beginResponse("application/json", s->length(),
+        [s](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+          const size_t n = std::min(maxLen, (size_t)s->length() - index);
+          memcpy(buf, s->c_str() + index, n);
+          return n;
+        });
+    res->addHeader("Cache-Control", "no-store");
+    q->send(res);
+  });
 }
 
 void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson) {
@@ -466,12 +468,16 @@ static Need needFor(const String &url) {
 // Memory: whenever the lowest free memory so far drops by 8 KB or more, note which
 // request was being handled (or had just been), so a sudden drop can be traced.
 static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next);
-static uint32_t s_lowNoted = 0;
+// Below 12 KB every further 1 KB is noted too (at most every 10 s), so the log keeps up with
+// the "lowest free memory" the Update page shows.
+static uint32_t s_lowNoted = 0, s_lowNotedAt = 0;
 static void lowCheck(AsyncWebServerRequest *r, const char *when) {
   const uint32_t m = memLowest();
   if (!s_lowNoted) s_lowNoted = m;
-  if (m + 8192 > s_lowNoted) return;
-  s_lowNoted = m;
+  const bool big = m + 8192 <= s_lowNoted;
+  const bool low = m < 12288 && m + 1024 <= s_lowNoted && (!s_lowNotedAt || millis() - s_lowNotedAt > 10000);
+  if (!big && !low) return;
+  s_lowNoted = m; s_lowNotedAt = millis() | 1;
   const String line = "lowest now " + String(m / 1024) + " KB (free " + String(memFree() / 1024) + " KB), " +
                      when + " " + String(r->methodToString()) + " " + r->url();
   devlog::add("memory", line.c_str());
