@@ -1,5 +1,6 @@
 #include "restarts.h"
 #include "devlog.h"
+#include "webui.h"
 #include <Preferences.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -28,6 +29,7 @@ struct Rtc {
   char     why[16];    // planned restart: what asked for it
   uint32_t epoch;      // the time (Unix seconds) at the last update, 0 = clock not set
   char     ver[16];    // the firmware version that is running
+  char     lowAt[40];  // what was being answered when free memory was lowest
   uint32_t check;
 };
 static RTC_NOINIT_ATTR Rtc s_rtc;
@@ -41,6 +43,7 @@ struct Rec {             // one restart, as saved
   uint32_t at;           // when it happened (Unix seconds), 0 = not known
   char     crash[200];   // crash report: reason, task, address list (read with the build's .elf)
   char     ver[16];      // firmware that was running when it happened ("" = not known)
+  char     lowAt[40];    // what was being answered when free memory was lowest ("" = nothing)
 };
 static const int KEEP = 5;
 static Rec s_recs[KEEP];
@@ -48,7 +51,7 @@ static int s_n = 0;
 static uint32_t s_lastMs = 0;
 static bool s_atDone = false;          // the newest restart's time is filled in (or known)
 static bool s_sntpChecked = false;
-static const char *KEY = "recs4";      // "recs", "recs2", "recs3" were older layouts
+static const char *KEY = "recs5";      // "recs" … "recs4" were older layouts
 static const uint32_t CLOCK_OK = 1700000000;   // before this, the clock isn't set yet
 
 static void save() {
@@ -155,6 +158,7 @@ void begin() {
     now.upSec = s_rtc.upSec;
     now.minHeap = s_rtc.minHeap;
     now.minBlock = s_rtc.minBlock;
+    memcpy(now.lowAt, s_rtc.lowAt, sizeof now.lowAt - 1);
     if (reason == ESP_RST_SW) memcpy(now.why, s_rtc.why, sizeof now.why - 1);
     // A planned restart (update, restart button…) that the chip finished with its
     // watchdog reset instead of a clean one (the S3 can, with its screen running): still
@@ -174,6 +178,7 @@ void begin() {
   if (p.isKey("recs")) p.remove("recs");
   if (p.isKey("recs2")) p.remove("recs2");
   if (p.isKey("recs3")) p.remove("recs3");
+  if (p.isKey("recs4")) p.remove("recs4");
   s_n = p.getBytes(KEY, s_recs, sizeof s_recs) / sizeof(Rec);
   if (s_n > KEEP) s_n = KEEP;
   // A new firmware starts a new history: only the restart into it is kept.
@@ -193,9 +198,10 @@ void begin() {
   if (s_n < KEEP) s_n++;
   p.end();
   save();
-  { char b[96];
-    if (now.known) snprintf(b, sizeof b, "%s after %lu s, lowest free memory %lu KB", reasonText(now.reason, now.why),
-                            (unsigned long)now.upSec, (unsigned long)(now.minHeap / 1024));
+  { char b[144];
+    if (now.known) snprintf(b, sizeof b, "%s after %lu s, lowest free memory %lu KB, %s%s", reasonText(now.reason, now.why),
+                            (unsigned long)now.upSec, (unsigned long)(now.minHeap / 1024),
+                            now.lowAt[0] ? "during " : "between requests", now.lowAt);
     else snprintf(b, sizeof b, "%s", reasonText(now.reason, now.why));
     devlog::add("restart", b); }
   rtcStart();
@@ -208,7 +214,16 @@ void loop() {
   s_rtc.upSec = (uint32_t)(esp_timer_get_time() / 1000000);
   const uint32_t mh = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   const uint32_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-  if (mh < s_rtc.minHeap) s_rtc.minHeap = mh;
+  if (mh < s_rtc.minHeap) {
+    s_rtc.minHeap = mh;
+    // What the web server was answering around then (a page load is several requests;
+    // the oldest is kept). Checked once a second, so a short dip may show the requests
+    // just after it; "" = none, e.g. Wi-Fi traffic between requests.
+    String w = webui::requestsNow();
+    const int cut = w.indexOf(" (");
+    if (cut >= 0) w.remove(cut);
+    strlcpy(s_rtc.lowAt, w.c_str(), sizeof s_rtc.lowAt);
+  }
   if (lb < s_rtc.minBlock) s_rtc.minBlock = lb;
 
   // The time, for the record. Devices that don't set their clock themselves get it
@@ -259,7 +274,11 @@ String json() {
       String c = r.crash; c.replace("\\", "/"); c.replace("\"", "'");
       j += ",\"crash\":\"" + c + "\"";
     }
-    if (r.known) j += ",\"up\":" + String(r.upSec) + ",\"min\":" + String(r.minHeap) + ",\"block\":" + String(r.minBlock);
+    if (r.known) {
+      j += ",\"up\":" + String(r.upSec) + ",\"min\":" + String(r.minHeap) + ",\"block\":" + String(r.minBlock);
+      String w = r.lowAt; w.replace("\\", "/"); w.replace("\"", "'");
+      j += ",\"lowAt\":\"" + w + "\"";
+    }
     j += "}";
   }
   j += "]";

@@ -19,7 +19,9 @@ for ex in "$here"/examples/*/; do
     echo "== $name on $b"
     log=$(mktemp)
     if arduino-cli compile -b "$b" --build-property "build.partitions=min_spiffs" \
-         --build-property "upload.maximum_size=1966080" "$work" >"$log" 2>&1; then
+         --build-property "upload.maximum_size=1966080" \
+         --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" \
+         --build-property "compiler.cpp.extra_flags=-DWEBUI_WRAP_WIFI_INIT" "$work" >"$log" 2>&1; then
       grep -E "Sketch uses" "$log"
     else
       grep -E "error" "$log" | head -20; echo "FAILED: $name on $b"; exit 1

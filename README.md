@@ -124,6 +124,16 @@ ESP32 core 4.0.0 (`core-version.txt`) and the libraries in `libraries.txt`.
 `test/build.sh` builds each example for ESP32 and ESP32-S3 with the library copied
 in as `src/webui`; GitHub runs it on every push.
 
+**Wi-Fi buffers on boards without PSRAM** (`WEBUI_WIFI_BUFS`): the build has to wrap
+`esp_wifi_init` so the library can lower Arduino's numbers first. With arduino-cli:
+
+```sh
+--build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" \
+--build-property "compiler.cpp.extra_flags=-DWEBUI_WRAP_WIFI_INIT ..."
+```
+
+Without them the build still works and Wi-Fi keeps Arduino's own numbers.
+
 ## Not yet
 
 - ESP8266: less memory and different Wi-Fi and update calls; to be added with the

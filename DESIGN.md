@@ -166,6 +166,11 @@ shared code, not in one project.
   async_tcp has used grows by 256 bytes, with the request that came with it.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
+- **The restart record keeps where memory was lowest**: what was being answered then
+  (or "between requests"), shown on the Restarts card after the restart.
+- **Wi-Fi's buffers are capped on boards without PSRAM** (`WEBUI_WIFI_BUFS`, default 12
+  receive and 12 send): Arduino allows 32 of each, which a page load over Wi-Fi could
+  turn into a ~55 KB dip. Needs the build to wrap `esp_wifi_init` (README).
 
 ## Wording
 

@@ -41,6 +41,16 @@
 #define WEBUI_LOW_BLOCK 6144        // biggest free block (a send buffer needs one piece)
 #endif
 
+// Wi-Fi buffers on boards without PSRAM: Arduino lets Wi-Fi take up to 32 receive and
+// 32 send buffers (~1.6 KB each, ~100 KB in all) from free memory in a burst of traffic,
+// e.g. a page load: on the plain ESP32 that emptied memory to a few KB. Capped at this
+// many each (0 = Arduino's own numbers). Needs the build to wrap esp_wifi_init: linker
+// flag -Wl,--wrap=esp_wifi_init and -DWEBUI_WRAP_WIFI_INIT (see README); without them
+// nothing changes. Boards with PSRAM keep Arduino's numbers.
+#ifndef WEBUI_WIFI_BUFS
+#define WEBUI_WIFI_BUFS 12
+#endif
+
 #ifndef WEBUI_ACCENT
 #define WEBUI_ACCENT "#4a8fcc"      // default accent colour (Settings > Appearance)
 #endif

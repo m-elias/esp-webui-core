@@ -37,6 +37,7 @@
 
 #include "devlog.h"
 #include "net.h"
+#include "webui_config.h"
 #include <mutex>
 #include "eth.h"
 #include <WiFi.h>
@@ -48,6 +49,28 @@
 #include <esp_netif.h>
 #include <esp_netif_net_stack.h>
 #include <lwip/etharp.h>
+
+// Wi-Fi buffers (WEBUI_WIFI_BUFS): Arduino calls esp_wifi_init() with up to 32 dynamic
+// receive and send buffers; the build wraps that call (-Wl,--wrap=esp_wifi_init) so the
+// numbers can be lowered first on boards without PSRAM. A burst then waits for a buffer
+// (or a packet is dropped and sent again) instead of emptying memory.
+#if defined(WEBUI_WRAP_WIFI_INIT) && WEBUI_WIFI_BUFS > 0
+extern "C" esp_err_t __real_esp_wifi_init(const wifi_init_config_t *config);
+extern "C" esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *config) {
+  if (!config || psramFound()) return __real_esp_wifi_init(config);
+  wifi_init_config_t c = *config;
+  const int n = WEBUI_WIFI_BUFS;
+  if (c.dynamic_rx_buf_num == 0 || c.dynamic_rx_buf_num > n) c.dynamic_rx_buf_num = n;
+  if (c.tx_buf_type == 1 && c.dynamic_tx_buf_num > n) c.dynamic_tx_buf_num = n;
+  if (c.rx_ba_win >= c.dynamic_rx_buf_num) c.rx_ba_win = c.dynamic_rx_buf_num / 2;   // must be smaller
+  const esp_err_t e = __real_esp_wifi_init(&c);
+  char b[72];
+  snprintf(b, sizeof b, "buffers: %d receive, %d send at most (no PSRAM)", (int)c.dynamic_rx_buf_num,
+           (int)(c.tx_buf_type == 1 ? c.dynamic_tx_buf_num : c.static_tx_buf_num));
+  devlog::add("wifi", b);
+  return e;
+}
+#endif
 
 namespace net {
 
