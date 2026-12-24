@@ -154,6 +154,8 @@ shared code, not in one project.
 - **A page loads its data one request after another**, not all at once: each open
   request holds a send buffer, so ten requests together dip memory far lower than the
   same ten in a row (`(async()=>{ await a(); await b(); })()`).
+  A page that loads its own data sets `window.wuiPageLoad` to that chain; the shared
+  cards (sessions, accent, icon) wait for it before they load theirs.
 - **Pages refresh through `wuiEvery(fn, ms, first)`**, never `setInterval`: it waits for
   each answer before the next wait, stops while the tab is hidden and refreshes as soon
   as it's shown again, so a phone in a pocket or a slow answer never piles up requests.
