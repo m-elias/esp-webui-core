@@ -16,7 +16,11 @@
 #include "accounts.h"
 #include "styles.h"
 #include "pages.h"
+#if WEBUI_PAGES_GZ
+#include "../../pages_gz.h"
+#else
 #include "assets_gz.h"
+#endif
 #if WEBUI_ESP8266
 #include <ESP8266WiFi.h>
 #else
@@ -201,6 +205,25 @@ void sendGzip(AsyncWebServerRequest *req, const char *type, const char *plain, c
   res->addHeader("Vary", "Accept-Encoding");
   req->send(res);
 }
+
+void sendPacked(AsyncWebServerRequest *req, const char *type, const GzAsset &gz, bool cache) {
+#if WEBUI_ESP8266
+  AsyncWebServerResponse *res = req->beginResponse_P(200, type, gz.gz, gz.gzLen);
+#else
+  AsyncWebServerResponse *res = req->beginResponse(200, type, gz.gz, gz.gzLen);
+#endif
+  res->addHeader("Content-Encoding", "gzip");
+  res->addHeader("Cache-Control", cache ? cacheFor(req) : "no-store");
+  req->send(res);
+}
+
+#if WEBUI_PAGES_GZ
+#define SEND_FILE_GZ(r, type, name) sendPacked(r, type, name##_GZ, true)
+#define SEND_FILE(r, type, name)    sendPacked(r, type, name##_GZ, true)
+#else
+#define SEND_FILE_GZ(r, type, name) sendGzip(r, type, name, name##_GZ, true)
+#define SEND_FILE(r, type, name)    sendProgmem(r, type, name, true)
+#endif
 
 String formArg(AsyncWebServerRequest *req, const char *name) {
   return req->hasParam(name, true) ? req->getParam(name, true)->value() : String();
@@ -488,12 +511,12 @@ static void guardInner(AsyncWebServerRequest *r, ArMiddlewareNext next) {
 // ---- routes ----------------------------------------------------------------------------
 
 static void addAssetRoutes() {
-  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { sendGzip(r, "text/css", TOUCH_CSS, TOUCH_CSS_GZ, true); });
-  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendGzip(r, "text/javascript", WEBUI_JS, WEBUI_JS_GZ, true); });
-  s_server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_NAV_JS, true); });
+  s_server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_FILE_GZ(r, "text/css", TOUCH_CSS); });
+  s_server.on("/webui.js", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_FILE_GZ(r, "text/javascript", WEBUI_JS); });
+  s_server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_FILE(r, "text/javascript", WEBUI_NAV_JS); });
   // restore.js carries each project's own pieces (WEBUI_RESTORE_APP_JS...), so it can't
   // be gzipped here once for all projects; it's only fetched on the Update page.
-  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", WEBUI_RESTORE_JS, true); });
+  s_server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_FILE(r, "text/javascript", WEBUI_RESTORE_JS); });
   // Accent colour: a tiny stylesheet after /touch.css, not cached, so a new colour
   // shows on the next page load.
   s_server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
@@ -520,10 +543,10 @@ static void addAuthRoutes() {
   s_server.on("/login", HTTP_GET, [](AsyncWebServerRequest *r) {
     if (!auth::adminSet()) redirect(r, "/setup");
     else if (auth::whoIs(r).role != auth::Role::None) redirect(r, "/");   // already signed in (e.g. a home-screen icon saved here)
-    else sendPage(r, WEBUI_LOGIN_PAGE);
+    else WEBUI_SEND_PAGE(r, WEBUI_LOGIN_PAGE);
   });
   s_server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (auth::adminSet()) redirect(r, "/login"); else sendPage(r, WEBUI_SETUP_PAGE);
+    if (auth::adminSet()) redirect(r, "/login"); else WEBUI_SEND_PAGE(r, WEBUI_SETUP_PAGE);
   });
   s_server.on("/api/login/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, users::namesJson()); });
   // Sign-in by approval at the device (WEBUI_APPROVAL). Before "/api/login", which
@@ -618,7 +641,7 @@ static bool backupPiece(int i, String &j, bool secrets, int &app) {
 }
 
 static void addFirmwareRoutes() {
-  s_server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_FIRMWARE_PAGE); });
+  s_server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { WEBUI_SEND_PAGE(r, WEBUI_FIRMWARE_PAGE); });
   // The device log (Update page)
   s_server.on("/api/fw/log", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, devlog::json()); });
 #if !WEBUI_ESP8266
@@ -690,7 +713,7 @@ static void addFirmwareRoutes() {
 }
 
 static void addNetworkRoutes() {
-  s_server.on("/network", HTTP_GET, [](AsyncWebServerRequest *r) { sendPage(r, WEBUI_NETWORK_PAGE); });
+  s_server.on("/network", HTTP_GET, [](AsyncWebServerRequest *r) { WEBUI_SEND_PAGE(r, WEBUI_NETWORK_PAGE); });
   s_server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, statusJson()); });
   s_server.on("/api/scan", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, net::scanJson()); });
   s_server.on("/api/wifi", HTTP_POST, [](AsyncWebServerRequest *r) {

@@ -147,6 +147,9 @@ shared code, not in one project.
   build makes (`tools/gzip_assets.py --out <header> NAME=<file>...`), and sends them
   with `webui::sendGzip()`. ICONVER0 is kept in uncompressed blocks, so the icon
   version still goes in as the page is sent.
+- ESP8266: `tools/gzip_pages.py` packs every page of a build into the project's
+  `pages_gz.h`, and the firmware then carries them only compressed. Send project pages
+  with `WEBUI_SEND_PAGE(r, NAME)` so they follow.
 - **Too little memory: answer "busy".** Below `WEBUI_LOW_FREE` free or
   `WEBUI_LOW_BLOCK` biggest block, every request gets a short 503 before any of its
   answer is built; `webui.js` tries a read (GET) twice more, 0.6 s then 1.2 s later.

@@ -41,6 +41,8 @@ struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; uint8_t ico
 // Sends the gzipped copy of `plain` if it matches (checked once) and the browser takes
 // gzip, else `plain` as sendProgmem would. HTML is no-store, other files follow cache.
 void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache);
+// Sends a file the firmware carries only gzipped (see WEBUI_SEND_PAGE).
+void sendPacked(AsyncWebServerRequest *r, const char *type, const GzAsset &gz, bool cache);
 void sendJson(AsyncWebServerRequest *r, const String &json);
 // An answer sent in pieces, made one at a time as the connection takes them, so a long
 // list never sits in memory whole. piece(i, out): fill out with piece i (it may stay
@@ -97,3 +99,11 @@ void appBeforeRestart();                          // just before any restart the
                                                   // latch an output pin so it doesn't glitch
 
 }  // namespace webui
+
+// Send one of the project's pages by its name: WEBUI_SEND_PAGE(r, STATUS_PAGE). On an ESP8266
+// build with a pages_gz.h (tools/gzip_pages.py) the page is only in the firmware compressed.
+#if WEBUI_PAGES_GZ
+#define WEBUI_SEND_PAGE(r, page) webui::sendPacked(r, "text/html", page##_GZ, false)
+#else
+#define WEBUI_SEND_PAGE(r, page) webui::sendPage(r, page)
+#endif

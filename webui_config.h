@@ -41,6 +41,13 @@
 #define WEBUI_HOSTNAME_MAC 0
 #endif
 
+// ESP8266: this build's pages are in the project's pages_gz.h, compressed (tools/gzip_pages.py).
+#if defined(ESP8266) && __has_include("../../pages_gz.h")
+#define WEBUI_PAGES_GZ 1
+#else
+#define WEBUI_PAGES_GZ 0
+#endif
+
 // Device log on the Update page: how many lines (0 = off, e.g. a project with its own log page).
 #ifndef WEBUI_LOG_LINES
 #if defined(ESP8266)

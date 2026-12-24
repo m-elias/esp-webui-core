@@ -30,6 +30,9 @@ namespace ota {
 static bool     s_restartAt = false;
 static uint32_t s_restartAtMs = 0;
 static size_t   s_bytes = 0;
+static bool     s_packed = false;           // the upload is gzipped: the boot loader unpacks it
+static size_t   s_stage = 0;                // where in flash the upload is kept until the restart
+static uint8_t  s_tail[4];                  // its last 4 bytes (a gzip file ends in the unpacked size)
 static String   s_label;                    // this firmware's MD5 (first 8 characters)
 
 static const char MARK[] = APP_FW_MARKER;
@@ -66,6 +69,7 @@ static void logf(const char *fmt, ...) {
 }
 
 void begin() {
+  asm volatile("" : : "r"(APP_FW_MARKER_STR));   // a use, or the linker leaves the marker out
   s_label = ESP.getSketchMD5().substring(0, 8);
   logf("version %s (%s), %u KB free for updates", FW_VERSION, s_label.c_str(), (unsigned)(ESP.getFreeSketchSpace() / 1024));
 }
@@ -96,16 +100,25 @@ String uploadStart(const String &filename, size_t contentLength) {
   }
   if (Update.isRunning()) abortUpdate();
   Update.runAsync(true);                       // called from the web server's callbacks
-  if (!Update.begin(room)) return "Could not start update: " + Update.getErrorString();
+  // Kept at the far end of the free space, so installing doesn't write over what it still has to read.
+  const size_t size = contentLength ? contentLength : room;
+  s_stage = ESP.getSketchSize() + room - size;
+  s_packed = false;
+  if (!Update.begin(size)) return "Could not start update: " + Update.getErrorString();
   logf("receiving %s (%u bytes)", filename.c_str(), (unsigned)contentLength);
   return "";
 }
 
 String uploadChunk(uint8_t *data, size_t len, size_t index) {
-  if (index == 0 && (len < 8 || data[0] != 0xE9)) {
-    abortUpdate();
-    return "This isn't ESP8266 firmware (bad header).";
+  if (index == 0) {
+    s_packed = len >= 8 && data[0] == 0x1F && data[1] == 0x8B;   // its header carries the marker
+    if (len < 8 || (data[0] != 0xE9 && !s_packed)) {
+      abortUpdate();
+      return "This isn't ESP8266 firmware (bad header).";
+    }
   }
+  if (len >= 4) memcpy(s_tail, data + len - 4, 4);
+  else { memmove(s_tail, s_tail + len, 4 - len); memcpy(s_tail + 4 - len, data, len); }
   scanForMarker(data, len);
   if (Update.write(data, len) != len) {
     String e = "Write failed: " + Update.getErrorString();
@@ -119,7 +132,14 @@ String uploadChunk(uint8_t *data, size_t len, size_t index) {
 String uploadFinish() {
   if (s_newVersion.isEmpty()) {
     abortUpdate();
-    return "This .bin isn't " APP_NAME " firmware (no version marker found).";
+    return "This .bin isn't " APP_NAME " firmware for this board (no version marker found).";
+  }
+  if (s_packed) {
+    const size_t full = s_tail[0] | (size_t)s_tail[1] << 8 | (size_t)s_tail[2] << 16 | (size_t)s_tail[3] << 24;
+    if (full < 100000 || full + 2 * 4096 > s_stage) {
+      abortUpdate();
+      return "This firmware is too big for this board once unpacked (" + String(full / 1024) + " KB).";
+    }
   }
   if (!Update.end(true)) {
     String e = "Update failed: " + Update.getErrorString();

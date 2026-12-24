@@ -531,7 +531,7 @@ async function upload(){
   if(info && info.other && info.other.size && f.size>info.other.size){
     msg('File is too big for this board ('+Math.round(f.size/1024)+' KB; the limit is '+Math.round(info.other.size/1024)+' KB).',false);return;}
   const first=new Uint8Array(await f.slice(0,1).arrayBuffer());
-  if(first[0]!==0xE9){msg('This isn\'t firmware for this board.',false);return;}
+  if(first[0]!==0xE9&&!(first[0]===0x1F&&/8266/.test(info&&info.chip||''))){msg('This isn\'t firmware for this board.',false);return;}
   const fd=new FormData(); fd.append('firmware',f,f.name);
   const x=new XMLHttpRequest();
   x.open('POST','/api/fw/upload');

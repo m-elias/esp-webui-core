@@ -3,7 +3,7 @@ name: build
 
 on:
   push:
-    branches: [main, esp8266]
+    branches: [main, "esp8266*"]
   pull_request:
   workflow_dispatch:
 
