@@ -172,6 +172,15 @@ static void startHotspot() {
   // the phone probe http://192.168.4.1/ instead of its usual generate_204
   // check, and it then reported "no internet" with no sign-in prompt.
   captive_dns::start(HOTSPOT_IP);
+#if WEBUI_ESP8266
+  static WiFiEventHandler onJoin = WiFi.onSoftAPModeStationConnected([](const WiFiEventSoftAPModeStationConnected &e) {
+    logf("hotspot: phone joined %02X:%02X:%02X:%02X:%02X:%02X (aid %d)", e.mac[0], e.mac[1], e.mac[2], e.mac[3], e.mac[4], e.mac[5], (int)e.aid);
+  });
+  static WiFiEventHandler onLeave = WiFi.onSoftAPModeStationDisconnected([](const WiFiEventSoftAPModeStationDisconnected &e) {
+    logf("hotspot: phone left %02X:%02X:%02X:%02X:%02X:%02X", e.mac[0], e.mac[1], e.mac[2], e.mac[3], e.mac[4], e.mac[5]);
+  });
+  (void)onJoin; (void)onLeave;
+#endif
   s_hotspotUp = true;
   s_mode = Mode::Hotspot;
   s_stateSince = s_lastRetry = millis();
@@ -524,6 +533,16 @@ void loop() {
 #if WEBUI_ESP8266
   if (s_mdnsUp) MDNS.update();
   captive_dns::loop();
+  if (s_hotspotUp) {                     // diagnostics: is the hotspot's DHCP server alive?
+    static uint32_t dbgAt = 0;
+    if (millis() - dbgAt >= 5000) {
+      dbgAt = millis();
+      struct ip_info ai; wifi_get_ip_info(SOFTAP_IF, &ai);
+      logf("hotspot: ip %s, %d station(s), dhcp server %s, mode %d, channel %d",
+           IPAddress(ai.ip.addr).toString().c_str(), (int)WiFi.softAPgetStationNum(),
+           wifi_softap_dhcps_status() == DHCP_STARTED ? "running" : "NOT running", (int)WiFi.getMode(), (int)WiFi.channel());
+    }
+  }
 #endif
   applyPending();
   const uint32_t now = millis();
