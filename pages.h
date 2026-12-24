@@ -244,7 +244,10 @@ async function post(url,data){
 async function load(){
   try{
     const s=await (await fetch('/api/status')).json(); last=s;
-    wuiTiles.fill('/api/status',s);
+    if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; if(s.backup)$('ssid2').value=s.backup; }   // once: never over what's being typed
+    // a name the project sets (e.g. from another setting): shown, not edited here
+    if(s.hostFixed){ $('host').value=s.host; $('host').disabled=true; $('hostBtn').style.display='none'; $('hostHint').textContent=s.hostFixed; }
+    if(typeof wuiTiles!='undefined') wuiTiles.fill('/api/status',s);
     if(joining && s.linked && s.ssid==joining && s.mode=='hotspot'){
       const m=$('msg');m.className='status success';m.style.display='block';
       m.innerHTML='Joined "'+esc(s.ssid)+'". '+
@@ -252,9 +255,6 @@ async function load(){
         'Then open <a href="http://'+s.host+'.local/">'+s.host+'.local</a> '+
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
-    if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; if(s.backup)$('ssid2').value=s.backup; }   // once: never over what's being typed
-    // a name the project sets (e.g. from another setting): shown, not edited here
-    if(s.hostFixed){ $('host').value=s.host; $('host').disabled=true; $('hostBtn').style.display='none'; $('hostHint').textContent=s.hostFixed; }
   }catch(e){}
 }
 async function scan(){

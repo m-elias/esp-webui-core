@@ -221,6 +221,14 @@ static int s_waitHead = 0, s_waitCount = 0;
 static uint32_t s_waitedMost = 0, s_turnNoted = 0, s_turnFull = 0;
 static constexpr uint32_t TURN_MAX_MS = 10000;   // a turn not finished by then is taken as over
 
+// Room to start an answer: above the "busy" limits, or nothing at all is being sent (then the
+// waiting requests themselves are what holds the memory, and one has to go first).
+static bool roomToSend() {
+  if (memFree() >= WEBUI_LOW_FREE && memBlock() >= WEBUI_LOW_BLOCK) return true;
+  const uint32_t now = millis();
+  for (auto &t : s_sending) if (t.req && now - t.at <= TURN_MAX_MS) return false;
+  return memBlock() >= WEBUI_LOW_BLOCK;
+}
 static bool takeTurn(const void *r) {
   const uint32_t now = millis();
   for (auto &t : s_sending)
@@ -236,7 +244,7 @@ static void turnsLoop() {
     Waiting &w = s_waiting[s_waitHead];
     auto req = w.req.lock();                  // empty: the browser gave up waiting
     if (req && now - w.at > WEBUI_TURN_WAIT_MS) { sendBusy(req.get()); req.reset(); }
-    if (req && !takeTurn(req.get())) break;   // all turns taken: wait for one to finish
+    if (req && (!roomToSend() || !takeTurn(req.get()))) break;   // wait for a turn, and for memory
     auto fn = std::move(w.fn);
     const uint32_t waited = now - w.at;
     w.req.reset(); w.fn = nullptr;
@@ -257,7 +265,7 @@ static void turnsLoop() {}
 
 void sendInTurn(AsyncWebServerRequest *r, std::function<void(AsyncWebServerRequest *)> fn) {
 #if WEBUI_MAX_SENDING > 0
-  if (!s_waitCount && takeTurn(r)) { fn(r); return; }
+  if (!s_waitCount && roomToSend() && takeTurn(r)) { fn(r); return; }
   if (s_waitCount >= WEBUI_TURN_QUEUE) {
     s_turnFull++;
     if (!s_turnNoted || millis() - s_turnNoted > 10000) {
@@ -502,10 +510,14 @@ String requestsNow() {
 // Too little memory to answer safely: "busy" (a few bytes) rather than start a response
 // that may not fit. Noted at most every 10 s.
 static uint32_t s_busyNoted = 0, s_busyCount = 0;
+// A page or file (a GET outside /api/) isn't refused when taking turns is on: its answer waits
+// for a turn and for memory instead (sendInTurn), since a refused stylesheet or script leaves
+// the page broken for good.
 static bool tooLow(AsyncWebServerRequest *r) {
   memLowest();                                  // the ESP8266's "lowest" counts this moment too
   const uint32_t f = memFree(), b = memBlock();
   if (f >= WEBUI_LOW_FREE && b >= WEBUI_LOW_BLOCK) return false;
+  if (WEBUI_MAX_SENDING > 0 && r->method() == HTTP_GET && !r->url().startsWith("/api/")) return false;
   s_busyCount++;
   if (!s_busyNoted || millis() - s_busyNoted > 10000) {
     s_busyNoted = millis() | 1;
@@ -587,10 +599,12 @@ static void addAssetRoutes() {
   // Accent colour: a tiny stylesheet after /touch.css, not cached, so a new colour
   // shows on the next page load.
   s_server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/css",
-        s_accent.length() ? ":root{--accent:" + s_accent + "}" : String(""));
-    res->addHeader("Cache-Control", "no-cache");
-    r->send(res);
+    sendInTurn(r, [](AsyncWebServerRequest *q) {
+      AsyncWebServerResponse *res = q->beginResponse(200, "text/css",
+          s_accent.length() ? ":root{--accent:" + s_accent + "}" : String(""));
+      res->addHeader("Cache-Control", "no-cache");
+      q->send(res);
+    });
   });
   s_server.on("/api/settings/ui", HTTP_GET, [](AsyncWebServerRequest *r) {
     sendJson(r, "{\"accent\":\"" + (s_accent.length() ? s_accent : String(WEBUI_ACCENT)) + "\",\"default\":\"" WEBUI_ACCENT "\"}");
