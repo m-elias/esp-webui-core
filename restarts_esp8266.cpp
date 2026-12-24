@@ -9,6 +9,7 @@
 #include "restarts.h"
 #include "devlog.h"
 #include "platform.h"
+#include "webui.h"           // memLowest()
 #include <time.h>
 
 #ifndef FW_VERSION
@@ -137,7 +138,9 @@ void loop() {
   s_upSec += (ms - s_lastMs) / 1000;
   s_lastMs = ms - ((ms - s_lastMs) % 1000);
   s_rtc.upSec = s_upSec;
-  const uint32_t fh = ESP.getFreeHeap(), fb = ESP.getMaxFreeBlockSize();
+  // The web server's lowest (it also checks around each request, where the dips are), not
+  // just this once-a-second look, which missed them: the page showed "low" above "free".
+  const uint32_t fh = webui::memLowest(), fb = ESP.getMaxFreeBlockSize();
   if (fh < s_rtc.minHeap) s_rtc.minHeap = fh;
   if (fb < s_rtc.minBlock) s_rtc.minBlock = fb;
   const time_t t = time(nullptr);
@@ -154,7 +157,11 @@ void because(const char *why) {
 }
 
 String json() {
-  String j = "\"heap\":{\"free\":" + String(ESP.getFreeHeap()) + ",\"min\":" + String(s_rtc.minHeap == 0xFFFFFFFFu ? ESP.getFreeHeap() : s_rtc.minHeap) +
+  const uint32_t free = ESP.getFreeHeap();
+  uint32_t low = webui::memLowest();
+  if (s_rtc.minHeap < low) low = s_rtc.minHeap;
+  if (free < low) low = free;                        // "low" is never above "free"
+  String j = "\"heap\":{\"free\":" + String(free) + ",\"min\":" + String(low) +
              ",\"block\":" + String(ESP.getMaxFreeBlockSize()) + "},\"restarts\":[";
   for (int i = 0; i < s_n; i++) {
     const Rec &r = s_recs[i];

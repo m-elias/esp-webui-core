@@ -503,6 +503,7 @@ String requestsNow() {
 // that may not fit. Noted at most every 10 s.
 static uint32_t s_busyNoted = 0, s_busyCount = 0;
 static bool tooLow(AsyncWebServerRequest *r) {
+  memLowest();                                  // the ESP8266's "lowest" counts this moment too
   const uint32_t f = memFree(), b = memBlock();
   if (f >= WEBUI_LOW_FREE && b >= WEBUI_LOW_BLOCK) return false;
   s_busyCount++;
