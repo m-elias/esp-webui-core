@@ -37,9 +37,11 @@
 
 #include "devlog.h"
 #include "net.h"
+#include "webui_config.h"
 #include "platform.h"
 #include "eth.h"
 #include "captive_dns.h"
+#include "hotspot_dhcp_esp8266.h"
 #if WEBUI_ESP8266
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
@@ -180,6 +182,7 @@ static void startHotspot() {
     logf("hotspot: phone left %02X:%02X:%02X:%02X:%02X:%02X", e.mac[0], e.mac[1], e.mac[2], e.mac[3], e.mac[4], e.mac[5]);
   });
   (void)onJoin; (void)onLeave;
+  hotspot_dhcp::start();
 #endif
   s_hotspotUp = true;
   s_mode = Mode::Hotspot;
@@ -193,6 +196,9 @@ static void stopHotspot() {
   s_closeAt = 0;
   if (!s_hotspotUp) return;
   captive_dns::stop();
+#if WEBUI_ESP8266
+  hotspot_dhcp::stop();
+#endif
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   s_hotspotUp = false;
@@ -304,13 +310,26 @@ static void joinFresh(uint8_t which) {
   startStation();
 }
 
+// The name until one is saved: APP_HOSTNAME, with the end of the MAC as in the hotspot's name
+// when WEBUI_HOSTNAME_MAC is on.
+static String defaultHostname() {
+#if WEBUI_HOSTNAME_MAC
+  const String ap = hotspotSsid();
+  String tail = ap.substring(ap.length() - 4);
+  tail.toLowerCase();
+  return String(DEFAULT_HOSTNAME) + "-" + tail;
+#else
+  return DEFAULT_HOSTNAME;
+#endif
+}
+
 void begin() {
   prefs.begin("net", false);
   s_ssid = prefs.getString("ssid", "");
   s_pass = prefs.getString("pass", "");
   s_ssid2 = prefs.getString("ssid2", "");
   s_pass2 = prefs.getString("pass2", "");
-  s_host = prefs.getString("host", DEFAULT_HOSTNAME);
+  s_host = prefs.getString("host", defaultHostname());
   memset(s_fw, 0, sizeof(s_fw)); memset(&s_fe, 0, sizeof(s_fe));
   if (prefs.getBytesLength("ipw0") == sizeof(Fixed)) prefs.getBytes("ipw0", &s_fw[0], sizeof(Fixed));
   if (prefs.getBytesLength("ipw1") == sizeof(Fixed)) prefs.getBytes("ipw1", &s_fw[1], sizeof(Fixed));
@@ -367,6 +386,30 @@ static void leaveEthernet(uint32_t now) {
   else logf("Ethernet down and no saved Wi-Fi: setup hotspot in %lus", NO_NET_HOTSPOT_MS / 1000);
 }
 
+#if WEBUI_ESP8266
+// The core's own scan listens about 0.1 s per channel, which misses networks, more so with a
+// phone on the hotspot. This one listens longer (about 4 s in all) and gives its results to WiFi
+// as usual (scanComplete(), SSID(i), ...).
+struct LongScan : ESP8266WiFiScanClass {
+  static bool start() {
+    if (_scanStarted) return true;
+    const int st = wifi_station_get_connect_status();
+    if (st != STATION_GOT_IP && st != STATION_IDLE) wifi_station_disconnect();
+    WiFi.scanDelete();
+    struct scan_config c;
+    memset(&c, 0, sizeof c);
+    c.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+    c.scan_time.active.min = 150;
+    c.scan_time.active.max = 300;
+    _scanAsync = true;
+    if (!wifi_station_scan(&c, reinterpret_cast<scan_done_cb_t>(&LongScan::_scanDone))) return false;
+    _scanComplete = false;
+    _scanStarted = true;
+    return true;
+  }
+};
+#endif
+
 static void applyPending() {
   if (s_wantScan) {
     s_wantScan = false;
@@ -376,7 +419,12 @@ static void applyPending() {
       // background retry starts again later).
       if (s_hotspotUp && !WiFi.isConnected()) WiFi.disconnect(false);
       if (!(WiFi.getMode() & WIFI_STA)) WiFi.mode(s_hotspotUp ? WIFI_AP_STA : WIFI_STA);
-      if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) { logf("scan refused by the radio"); s_scanRefused = true; }
+#if WEBUI_ESP8266
+      const bool ok = LongScan::start();
+#else
+      const bool ok = WiFi.scanNetworks(true) != WIFI_SCAN_FAILED;
+#endif
+      if (!ok) { logf("scan refused by the radio"); s_scanRefused = true; }
     }
   }
   if (s_pendingIp) {
@@ -533,21 +581,7 @@ void loop() {
 #if WEBUI_ESP8266
   if (s_mdnsUp) MDNS.update();
   captive_dns::loop();
-  if (s_hotspotUp) {                     // diagnostics: is the hotspot's DHCP server alive?
-    static uint32_t dbgAt = 0;
-    if (millis() - dbgAt >= 5000) {
-      dbgAt = millis();
-      struct ip_info ai; wifi_get_ip_info(SOFTAP_IF, &ai);
-      logf("hotspot: ip %s, %d station(s), dhcp server %s, mode %d, channel %d",
-           IPAddress(ai.ip.addr).toString().c_str(), (int)WiFi.softAPgetStationNum(),
-           wifi_softap_dhcps_status() == DHCP_STARTED ? "running" : "NOT running", (int)WiFi.getMode(), (int)WiFi.channel());
-      struct station_info *si = wifi_softap_get_station_info();   // each phone and the address it was given
-      for (struct station_info *q = si; q; q = STAILQ_NEXT(q, next))
-        logf("hotspot:   %02X:%02X:%02X:%02X:%02X:%02X has %s", q->bssid[0], q->bssid[1], q->bssid[2], q->bssid[3], q->bssid[4], q->bssid[5],
-             IPAddress(q->ip.addr).toString().c_str());
-      wifi_softap_free_station_info();
-    }
-  }
+  hotspot_dhcp::loop();
 #endif
   applyPending();
   const uint32_t now = millis();
@@ -751,6 +785,9 @@ String scanJson() {
   }
   if (n == WIFI_SCAN_RUNNING) return "{\"scanning\":true}";
 
+#if WEBUI_ESP8266
+  logf("scan: %d access point(s) heard (2.4 GHz only)", n);
+#endif
   // de-duplicate by SSID, keep strongest
   String out = "{\"networks\":[";
   bool first = true;

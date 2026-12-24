@@ -34,6 +34,13 @@
 #define WEBUI_ETH 0
 #endif
 
+// 1 = the default device name ends in the last 4 digits of the MAC, like the hotspot's name
+// (fan-controller-3b02.local), for projects with several of the same device on one network.
+// Only until a name is saved.
+#ifndef WEBUI_HOSTNAME_MAC
+#define WEBUI_HOSTNAME_MAC 0
+#endif
+
 // Device log on the Update page: how many lines (0 = off, e.g. a project with its own log page).
 #ifndef WEBUI_LOG_LINES
 #if defined(ESP8266)

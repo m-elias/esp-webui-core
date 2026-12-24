@@ -36,7 +36,7 @@ Beside the `.ino`, the project keeps:
 | --- | --- |
 | `APP_NAME` | Page titles and headings |
 | `APP_BANNER` | Serial start-up banner |
-| `APP_HOSTNAME` | Default `<name>.local` |
+| `APP_HOSTNAME` | Default `<name>.local` (`WEBUI_HOSTNAME_MAC 1` adds the end of the MAC) |
 | `APP_HOTSPOT_PREFIX` | Setup hotspot name, + the last 4 hex digits of the MAC |
 | `APP_FW_MARKER` | Text every firmware image carries; uploads without it are refused |
 | `APP_COOKIE` | Sign-in cookie name |

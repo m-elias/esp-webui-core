@@ -27,7 +27,8 @@ struct Rtc {
 };
 static Rtc s_rtc;
 static const uint32_t MAGIC = 0x57554938;       // "WUI8"
-static const uint32_t RTC_WORD = 8;             // offset in the RTC user memory, in 4-byte words
+static const uint32_t RTC_WORD = 32;            // offset in the RTC user memory, in 4-byte words: the first 32 hold
+                                                // the updater's "install this" note for the boot loader, so never lower
 
 struct Rec {
   uint8_t  reason, known;
