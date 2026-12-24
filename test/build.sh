@@ -22,8 +22,14 @@ for ex in "$here"/examples/*/; do
       esp8266:*) extra=() ;;                                  # one app area; the layout is in the board options
       *)         extra=(--build-property "build.partitions=min_spiffs" --build-property "upload.maximum_size=1966080") ;;
     esac
-    if arduino-cli compile -b "$b" ${extra[@]+"${extra[@]}"} "$work" >"$log" 2>&1; then
+    out=$(mktemp -d)
+    if arduino-cli compile -b "$b" ${extra[@]+"${extra[@]}"} --output-dir "$out" "$work" >"$log" 2>&1; then
       { grep -E "Sketch uses|Global variables" "$log" || tail -8 "$log"; }
+      # The Update page refuses a .bin without "<APP_FW_MARKER>=": make sure the linker kept it.
+      marker=$(sed -n 's/^#define APP_FW_MARKER *"\([^"]*\)".*/\1/p' "$work/app_config.h")
+      if [ -n "$marker" ] && ! LC_ALL=C grep -aqF "$marker=" "$out/$name.ino.bin"; then
+        echo "FAILED: $name on $b: the firmware has no \"$marker=\" version marker (the Update page would refuse it)"; exit 1
+      fi
     else
       { grep -E "error|Error" "$log" | head -40 || true; }; echo "FAILED: $name on $b"; tail -15 "$log"; exit 1
     fi

@@ -67,7 +67,13 @@ static void logf(const char *fmt, ...) {
 
 void begin() {
   s_label = ESP.getSketchMD5().substring(0, 8);
-  logf("version %s (%s), %u KB free for updates", FW_VERSION, s_label.c_str(), (unsigned)(ESP.getFreeSketchSpace() / 1024));
+  // The version shown is read from the marker itself: that use keeps the marker in the image.
+  // Unused, the linker dropped it (--gc-sections, `used` doesn't stop that) and the Update page
+  // refused the build's own .bin ("no version marker found").
+  char ver[48];
+  strncpy_P(ver, APP_FW_MARKER_STR + sizeof(APP_FW_MARKER "=") - 1, sizeof(ver) - 1);
+  ver[sizeof(ver) - 1] = 0;
+  logf("version %s (%s), %u KB free for updates", ver, s_label.c_str(), (unsigned)(ESP.getFreeSketchSpace() / 1024));
 }
 
 void loop(bool) {
