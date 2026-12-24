@@ -219,9 +219,9 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
     <div class="form-group">
       <label for="host">Name on the network</label>
       <div class="row"><input type="text" id="host" autocapitalize="none" maxlength="32"><span>.local</span></div>
-      <p class="hint">Letters, numbers and dashes.</p>
+      <p class="hint" id="hostHint">Letters, numbers and dashes.</p>
     </div>
-    <button class="touch-button" onclick="saveHost()">Save name</button>
+    <button class="touch-button" id="hostBtn" onclick="saveHost()">Save name</button>
   </div>
 
   <div class="card">
@@ -253,6 +253,8 @@ async function load(){
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
     if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; if(s.backup)$('ssid2').value=s.backup; }   // once: never over what's being typed
+    // a name the project sets (e.g. from another setting): shown, not edited here
+    if(s.hostFixed){ $('host').value=s.host; $('host').disabled=true; $('hostBtn').style.display='none'; $('hostHint').textContent=s.hostFixed; }
   }catch(e){}
 }
 async function scan(){

@@ -55,6 +55,7 @@ __attribute__((weak)) void appBeforeRestart() {}
 __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
 __attribute__((weak)) void appNote(const String &) {}
+__attribute__((weak)) String appHostnameFixed() { return String(); }
 
 #if WEBUI_ESP8266
 uint32_t memFree()   { return ESP.getFreeHeap(); }
@@ -90,7 +91,7 @@ static const char *findIconVer(const char *from) {
 #endif
 }
 
-void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
+static void sendProgmemNow(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
   if (!strcmp(type, "text/html") && findIconVer(data)) {
     // Home-screen icon links carry the icon version in place of ICONVER0, so a browser
     // that kept an old icon fetches the new one. Same length in and out, so the page
@@ -123,7 +124,7 @@ void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data,
   req->send(r);
 }
 
-void sendPage(AsyncWebServerRequest *r, const char *html) { sendProgmem(r, "text/html", html, false); }
+
 
 // Pages ask for the shared files with the firmware version in the address
 // ("/touch.css?v=1.2.3"), so such an answer never changes: browsers may keep it for
@@ -154,10 +155,10 @@ static uint32_t crc32Step(uint32_t c, uint8_t b) {
   for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
   return c;
 }
-void sendGzip(AsyncWebServerRequest *req, const char *type, const char *plain, const GzAsset &gz, bool cache) {
+static void sendGzipNow(AsyncWebServerRequest *req, const char *type, const char *plain, const GzAsset &gz, bool cache) {
   const bool html = !strcmp(type, "text/html");
   const AsyncWebHeader *ae = req->getHeader("Accept-Encoding");
-  if (!ae || ae->value().indexOf("gzip") < 0 || !gzMatches(plain, gz)) { sendProgmem(req, type, plain, cache && !html); return; }
+  if (!ae || ae->value().indexOf("gzip") < 0 || !gzMatches(plain, gz)) { sendProgmemNow(req, type, plain, cache && !html); return; }
   AsyncWebServerResponse *res;
 #if WEBUI_ESP8266
   if (!gz.icons) res = req->beginResponse_P(200, type, gz.gz, gz.gzLen);
@@ -200,6 +201,88 @@ void sendGzip(AsyncWebServerRequest *req, const char *type, const char *plain, c
   res->addHeader("Cache-Control", html ? "no-store" : cache ? cacheFor(req) : "no-store");
   res->addHeader("Vary", "Accept-Encoding");
   req->send(res);
+}
+
+// ---- taking turns (WEBUI_MAX_SENDING) -----------------------------------------------
+// An answer on the wire holds a send buffer and its packets until the browser acknowledges
+// them (~1-3 KB each on the ESP8266, for seconds on a slow link). A page load asks for
+// several files at once, two browsers twice that, so the larger answers take turns: the
+// rest wait here, paused (the request stays, its answer isn't built yet), and the loop
+// starts the next as each finishes (its connection closes). The ESP8266 runs web callbacks
+// and the loop on one thread, so the loop may send; ESP32 projects leave this off.
+static void sendBusy(AsyncWebServerRequest *r);
+static void turnNote(const String &line) { devlog::add("web", line.c_str()); appNote("web: " + line); }
+#if WEBUI_MAX_SENDING > 0
+struct Turn { const void *req; uint32_t at; };
+static Turn s_sending[WEBUI_MAX_SENDING];
+struct Waiting { AsyncWebServerRequestPtr req; std::function<void(AsyncWebServerRequest *)> fn; uint32_t at; };
+static Waiting s_waiting[WEBUI_TURN_QUEUE];
+static int s_waitHead = 0, s_waitCount = 0;
+static uint32_t s_waitedMost = 0, s_turnNoted = 0, s_turnFull = 0;
+static constexpr uint32_t TURN_MAX_MS = 10000;   // a turn not finished by then is taken as over
+
+static bool takeTurn(const void *r) {
+  const uint32_t now = millis();
+  for (auto &t : s_sending)
+    if (!t.req || now - t.at > TURN_MAX_MS) { t.req = r; t.at = now; return true; }
+  return false;
+}
+static void turnDone(const void *r) {
+  for (auto &t : s_sending) if (t.req == r) t.req = nullptr;
+}
+static void turnsLoop() {
+  const uint32_t now = millis();
+  while (s_waitCount) {
+    Waiting &w = s_waiting[s_waitHead];
+    auto req = w.req.lock();                  // empty: the browser gave up waiting
+    if (req && now - w.at > WEBUI_TURN_WAIT_MS) { sendBusy(req.get()); req.reset(); }
+    if (req && !takeTurn(req.get())) break;   // all turns taken: wait for one to finish
+    auto fn = std::move(w.fn);
+    const uint32_t waited = now - w.at;
+    w.req.reset(); w.fn = nullptr;
+    s_waitHead = (s_waitHead + 1) % WEBUI_TURN_QUEUE; s_waitCount--;
+    if (!req) continue;
+    fn(req.get());
+    // The longest wait so far, noted when it grows by half a second (at most every 10 s).
+    if (waited > s_waitedMost + 500 && (!s_turnNoted || now - s_turnNoted > 10000)) {
+      s_waitedMost = waited; s_turnNoted = now | 1;
+      turnNote("longest wait for a turn now " + String(waited) + " ms (" + String(req->url()) + ")");
+    }
+  }
+}
+#else
+static void turnDone(const void *) {}
+static void turnsLoop() {}
+#endif
+
+void sendInTurn(AsyncWebServerRequest *r, std::function<void(AsyncWebServerRequest *)> fn) {
+#if WEBUI_MAX_SENDING > 0
+  if (!s_waitCount && takeTurn(r)) { fn(r); return; }
+  if (s_waitCount >= WEBUI_TURN_QUEUE) {
+    s_turnFull++;
+    if (!s_turnNoted || millis() - s_turnNoted > 10000) {
+      s_turnNoted = millis() | 1;
+      turnNote("busy (503) to GET " + r->url() + ": " + String(WEBUI_TURN_QUEUE) + " answers already waiting (" +
+               String(s_turnFull) + " so far)");
+    }
+    sendBusy(r);
+    return;
+  }
+  Waiting &w = s_waiting[(s_waitHead + s_waitCount) % WEBUI_TURN_QUEUE];
+  w.req = r->pause(); w.fn = std::move(fn); w.at = millis();
+  s_waitCount++;
+#else
+  fn(r);
+#endif
+}
+
+void sendProgmem(AsyncWebServerRequest *r, const char *type, const char *data, bool cache) {
+  sendInTurn(r, [type, data, cache](AsyncWebServerRequest *q) { sendProgmemNow(q, type, data, cache); });
+}
+void sendPage(AsyncWebServerRequest *r, const char *html) { sendProgmem(r, "text/html", html, false); }
+void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache) {
+  const GzAsset *g = &gz;
+  sendInTurn(r, [type, plain, g, cache](AsyncWebServerRequest *q) { sendGzipNow(q, type, plain, *g, cache); });
 }
 
 String formArg(AsyncWebServerRequest *req, const char *name) {
@@ -275,6 +358,7 @@ void loop() {
   ota::loop(s_started);
   auth::loop();
   if (s_factoryResetAt && (int32_t)(millis() - s_factoryResetAt) >= 0) factoryReset();
+  turnsLoop();
 }
 
 // ---- status -------------------------------------------------------------------------
@@ -290,6 +374,7 @@ static String statusJson() {
   j += "\"active\":\"" + net::jsonEscape(net::activeSsid()) + "\",\"onBackup\":" + String(net::onBackup() ? "true" : "false") + ",";
   j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
   j += "\"host\":\"" + net::hostname() + "\",";
+  { const String f = appHostnameFixed(); if (f.length()) j += "\"hostFixed\":\"" + net::jsonEscape(f) + "\","; }
   j += "\"ip\":\"" + net::ip().toString() + "\",";
   j += "\"linked\":" + String(wl ? "true" : "false") + ",";
   j += "\"rssi\":" + String(net::rssi()) + ",";
@@ -395,6 +480,7 @@ static void flightAdd(AsyncWebServerRequest *r) {
     portENTER_CRITICAL(&s_flightMux);
     for (auto &f : s_flight) if (f.req == r) f.req = nullptr;
     portEXIT_CRITICAL(&s_flightMux);
+    turnDone(r);                                   // its turn (WEBUI_MAX_SENDING) is free
   });
 }
 
@@ -427,10 +513,13 @@ static bool tooLow(AsyncWebServerRequest *r) {
     devlog::add("memory", line.c_str());
     appNote("memory: " + line);
   }
+  sendBusy(r);
+  return true;
+}
+static void sendBusy(AsyncWebServerRequest *r) {
   AsyncWebServerResponse *res = r->beginResponse(503, "text/plain", "Busy: try again in a moment.");
   res->addHeader("Retry-After", "1");
   r->send(res);
-  return true;
 }
 
 // The web server's own task (async_tcp, 16 KB of stack by default): the least it has
@@ -710,7 +799,9 @@ static void addNetworkRoutes() {
     r->send(200, "text/plain", "ok");
   });
   s_server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (net::setHostname(formArg(r, "name"))) r->send(200, "text/plain", "ok");
+    const String fixed = appHostnameFixed();
+    if (fixed.length()) r->send(400, "text/plain", fixed);
+    else if (net::setHostname(formArg(r, "name"))) r->send(200, "text/plain", "ok");
     else r->send(400, "text/plain", "Use 1-32 letters, numbers or dashes (not at the start or end).");
   });
   s_server.on("/api/ip", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, net::ipJson()); });

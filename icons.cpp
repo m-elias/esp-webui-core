@@ -42,18 +42,23 @@ static size_t fsUsed()  { return s_fs ? LittleFS.usedBytes() : 0; }
 static bool has(const Image &i) { return i.data && i.len; }
 
 static void sendImage(AsyncWebServerRequest *r, const Image &img, const char *cache) {
+  const uint8_t *data = img.data; const size_t len = img.len;
+  webui::sendInTurn(r, [data, len, cache](AsyncWebServerRequest *q) {
 #if WEBUI_ESP8266
-  AsyncWebServerResponse *res = r->beginResponse_P(200, "image/png", img.data, img.len);
+    AsyncWebServerResponse *res = q->beginResponse_P(200, "image/png", data, len);
 #else
-  AsyncWebServerResponse *res = r->beginResponse(200, "image/png", img.data, img.len);
+    AsyncWebServerResponse *res = q->beginResponse(200, "image/png", data, len);
 #endif
-  res->addHeader("Cache-Control", cache);
-  r->send(res);
+    res->addHeader("Cache-Control", cache);
+    q->send(res);
+  });
 }
 static void sendFile(AsyncWebServerRequest *r, const char *path) {
-  AsyncWebServerResponse *res = r->beginResponse(LittleFS, path, String(path).endsWith(".jpg") ? "image/jpeg" : "image/png");
-  res->addHeader("Cache-Control", "no-cache");
-  r->send(res);
+  webui::sendInTurn(r, [path](AsyncWebServerRequest *q) {
+    AsyncWebServerResponse *res = q->beginResponse(LittleFS, path, String(path).endsWith(".jpg") ? "image/jpeg" : "image/png");
+    res->addHeader("Cache-Control", "no-cache");
+    q->send(res);
+  });
 }
 static void none(AsyncWebServerRequest *r) {
   AsyncWebServerResponse *res = r->beginResponse(204);

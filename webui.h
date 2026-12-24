@@ -41,6 +41,10 @@ struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; uint8_t ico
 // Sends the gzipped copy of `plain` if it matches (checked once) and the browser takes
 // gzip, else `plain` as sendProgmem would. HTML is no-store, other files follow cache.
 void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache);
+// A larger answer (a file from flash or LittleFS): fn builds and sends it when a turn is free
+// (WEBUI_MAX_SENDING), straight away if taking turns is off. Until then the request waits,
+// paused; after WEBUI_TURN_WAIT_MS it gets "busy". sendPage, sendProgmem and sendGzip use it.
+void sendInTurn(AsyncWebServerRequest *r, std::function<void(AsyncWebServerRequest *)> fn);
 void sendJson(AsyncWebServerRequest *r, const String &json);
 // An answer sent in pieces, made one at a time as the connection takes them, so a long
 // list never sits in memory whole. piece(i, out): fill out with piece i (it may stay
@@ -80,6 +84,10 @@ void appUpdating(bool on);
 // A line for the project's own log (e.g. Diagnostics); it is already on the serial
 // port and in the device log.
 void appNote(const String &line);
+// The device name (<name>.local) is set by the project, e.g. from another of its settings:
+// a sentence saying where it comes from. The Network page shows it in place of the name's
+// Save button, and /api/hostname refuses. "" (the default) = the Network page sets it.
+String appHostnameFixed();
 
 // Memory figures for the internal heap that malloc/String/new use (8-bit). Not
 // ESP.getFreeHeap() and friends: those count all internal memory, including memory

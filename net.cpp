@@ -141,6 +141,18 @@ static void startMdns() {
   }
 }
 
+// ESP8266: 802.11g while the setup hotspot is up (WEBUI_HOTSPOT_11G), n otherwise. The mode
+// is the radio's, so it covers the station too: it goes back to n at the next join with the
+// hotspot closed (changing it while joined would drop the link).
+#if WEBUI_ESP8266
+static void radioMode(bool g) {
+  const WiFiPhyMode_t want = g ? WIFI_PHY_MODE_11G : WIFI_PHY_MODE_11N;
+  if (WiFi.getPhyMode() == want) return;
+  WiFi.setPhyMode(want);
+  logf(g ? "radio: 802.11g for the hotspot (some laptops lose packets in n)" : "radio: 802.11n");
+}
+#endif
+
 static void startHotspot() {
   s_wifiStarted = true;
   if (s_hotspotUp) {                     // still up (e.g. was closing when Ethernet dropped)
@@ -159,6 +171,9 @@ static void startHotspot() {
                     IPAddress((uint32_t)0), HOTSPOT_IP);
 #endif
   const String apName = hotspotSsid();
+#if WEBUI_ESP8266
+  radioMode(WEBUI_HOTSPOT_11G);
+#endif
   // Open network (easy first-time setup). With no saved network we pin it to
   // channel 1; in AP+STA mode the channel follows the saved network's.
   if (!WiFi.softAP(apName.c_str(), nullptr, 1)) {
@@ -203,6 +218,9 @@ static void stopHotspot() {
   WiFi.mode(WIFI_STA);
   s_hotspotUp = false;
   logf("hotspot down");
+#if WEBUI_ESP8266
+  if (!WiFi.isConnected()) radioMode(false);   // joined: stays as it is until the next join
+#endif
 }
 
 static const Fixed *fixedFor(const String &ssid) {
@@ -291,6 +309,9 @@ static void startStation() {
   WiFi.setAutoReconnect(true);
   WiFi.setHostname(s_host.c_str());
   if (!s_hotspotUp) WiFi.mode(WIFI_STA);
+#if WEBUI_ESP8266
+  if (!s_hotspotUp) radioMode(false);
+#endif
   wifiDrop(false);
   applyStaIp();
   // Scan every channel and join the strongest access point with this name
@@ -330,6 +351,10 @@ void begin() {
   s_ssid2 = prefs.getString("ssid2", "");
   s_pass2 = prefs.getString("pass2", "");
   s_host = prefs.getString("host", defaultHostname());
+  if (s_pendingHost) {             // named by the project before begin(): use it from the start
+    s_pendingHost = false;
+    if (s_newHost != s_host) { s_host = s_newHost; prefs.putString("host", s_host); }
+  }
   memset(s_fw, 0, sizeof(s_fw)); memset(&s_fe, 0, sizeof(s_fe));
   if (prefs.getBytesLength("ipw0") == sizeof(Fixed)) prefs.getBytes("ipw0", &s_fw[0], sizeof(Fixed));
   if (prefs.getBytesLength("ipw1") == sizeof(Fixed)) prefs.getBytes("ipw1", &s_fw[1], sizeof(Fixed));
@@ -786,7 +811,13 @@ String scanJson() {
   if (n == WIFI_SCAN_RUNNING) return "{\"scanning\":true}";
 
 #if WEBUI_ESP8266
-  logf("scan: %d access point(s) heard (2.4 GHz only)", n);
+  {  // which ones (name, channel, signal), to compare with what other devices see
+    char heard[100] = ""; size_t at = 0;
+    for (int i = 0; i < n && at < sizeof(heard) - 1; i++)
+      at += snprintf(heard + at, sizeof(heard) - at, "%s%.12s ch%d %d", i ? ", " : ": ",
+                     WiFi.SSID(i).length() ? WiFi.SSID(i).c_str() : "(hidden)", WiFi.channel(i), WiFi.RSSI(i));
+    logf("scan: %d access point(s) heard (2.4 GHz only)%s", n, heard);
+  }
 #endif
   // de-duplicate by SSID, keep strongest
   String out = "{\"networks\":[";

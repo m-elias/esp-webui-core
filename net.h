@@ -45,7 +45,8 @@ void requestConnect(const String &ssid, const String &pass);  // empty pass + sa
 void requestForget();                                         // the backup, if any, becomes the main network
 void requestBackup(const String &ssid, const String &pass);    // empty pass + same SSID keeps the saved pass
 void requestForgetBackup();
-bool setHostname(const String &name);  // validates; returns false if invalid
+bool setHostname(const String &name);  // validates; returns false if invalid. Saved and applied
+                                       // (mDNS too) in loop(); called before begin(), from the start
 
 // Fixed IP address, kept per Wi-Fi network (by name) and for Ethernet. A network
 // without one gets its address from the router. If the gateway doesn't answer

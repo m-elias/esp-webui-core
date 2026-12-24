@@ -151,6 +151,12 @@ shared code, not in one project.
   `WEBUI_LOW_BLOCK` biggest block, every request gets a short 503 before any of its
   answer is built; `webui.js` tries a read (GET) twice more, 0.6 s then 1.2 s later.
   A device with its own memory guard keeps it; this one is the floor for all.
+- **Larger answers take turns** (`WEBUI_MAX_SENDING`, on for the ESP8266): pages, styles,
+  scripts and icons go out at most that many at once, and the rest wait, paused, until one
+  finishes (`WEBUI_TURN_WAIT_MS`, then "busy"). A refused stylesheet or script leaves a page
+  broken (browsers don't try it again), so waiting beats refusing. A project sends its own
+  big files with `sendPage`, `sendProgmem`, `sendGzip` or `sendInTurn()`, never a bare
+  `send()` of a flash or LittleFS file.
 - **A page loads its data one request after another**, not all at once: each open
   request holds a send buffer, so ten requests together dip memory far lower than the
   same ten in a row (`(async()=>{ await a(); await b(); })()`).

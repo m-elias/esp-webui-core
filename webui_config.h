@@ -67,6 +67,31 @@
 #endif
 #endif
 
+// Larger answers (pages, styles, scripts, icons) take turns: at most WEBUI_MAX_SENDING go out
+// at once and the rest wait their turn (up to WEBUI_TURN_WAIT_MS, then "busy"), instead of all
+// holding send buffers together. Two browsers loading pages ask for ~16 files at once, which the
+// ESP8266's ~40 KB can't hold. 0 = off (every answer goes out straight away).
+#ifndef WEBUI_MAX_SENDING
+#if defined(ESP8266)
+#define WEBUI_MAX_SENDING 3
+#else
+#define WEBUI_MAX_SENDING 0
+#endif
+#endif
+#ifndef WEBUI_TURN_QUEUE
+#define WEBUI_TURN_QUEUE 12         // answers that may wait for a turn; more than that get "busy"
+#endif
+#ifndef WEBUI_TURN_WAIT_MS
+#define WEBUI_TURN_WAIT_MS 8000
+#endif
+
+// ESP8266: run the radio as 802.11g (not n) while the setup hotspot is up. Some laptop Wi-Fi
+// cards (Intel AX among them) lose most packets on an ESP8266 hotspot in n mode. The radio
+// goes back to n at the next join with the hotspot closed.
+#ifndef WEBUI_HOTSPOT_11G
+#define WEBUI_HOTSPOT_11G 1
+#endif
+
 #ifndef WEBUI_ACCENT
 #define WEBUI_ACCENT "#4a8fcc"      // default accent colour (Settings > Appearance)
 #endif

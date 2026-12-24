@@ -46,7 +46,9 @@ Optional: `WEBUI_ACCENT` (default accent colour), `WEBUI_APP_NAMESPACES` (the
 project's Preferences namespaces, erased by a factory reset), `WEBUI_HEAD_EXTRA`
 (home-screen icons, manifest), `WEBUI_EXTRA_TITLES`, `WEBUI_BACKUP_WHAT`,
 `WEBUI_BACKUP_FORMAT`, `WEBUI_RESTORE_APP_JS`, `WEBUI_ADMIN_LABEL`,
-`WEBUI_ACCOUNT_FORGOT`, `WEBUI_USER_PASSWORD` (0 hides other accounts' Password link). Defaults and details: `webui_config.h`.
+`WEBUI_ACCOUNT_FORGOT`, `WEBUI_USER_PASSWORD` (0 hides other accounts' Password link),
+`WEBUI_MAX_SENDING` (larger answers sent at once; the rest wait their turn), `WEBUI_HOTSPOT_11G`
+(ESP8266 hotspot in 802.11g). Defaults and details: `webui_config.h`.
 
 **`board.h`**: `BOARD_NAME`, `BUTTON_PIN` (-1 = none) and `WEBUI_BUTTON_NAME`
 (e.g. `"BOOT"`), and for wired Ethernet the `ETH_PHY_*` pins (see the soundboard's
