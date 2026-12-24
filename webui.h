@@ -78,7 +78,9 @@ void appSignedOut(int user);                      // sign-out: close live connec
 // while an upload runs: blank it on true, bring it back on false.
 void appUpdating(bool on);
 // A line for the project's own log (e.g. Diagnostics); it is already on the serial
-// port and in the device log.
+// port. With the device log on (WEBUI_LOG_LINES > 0) it gets only the memory notes;
+// with it off, every note (Wi-Fi, updates, restarts, sign-ins, memory). May be called
+// from any task, early in start-up too: keep it short and don't log from inside it.
 void appNote(const String &line);
 
 // Memory figures for the internal heap that malloc/String/new use (8-bit). Not

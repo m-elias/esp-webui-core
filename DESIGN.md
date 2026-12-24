@@ -166,6 +166,8 @@ shared code, not in one project.
   async_tcp has used grows by 256 bytes, with the request that came with it.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
+- **A project without the device log gets every note** through `appNote()` (Wi-Fi,
+  updates, restarts, sign-ins, memory), so its own log shows them beside its traffic.
 - **The restart record keeps where memory was lowest**: what was being answered then
   (or "between requests"), shown on the Restarts card after the restart.
 - **Wi-Fi's buffers are capped on boards without PSRAM** (`WEBUI_WIFI_BUFS`, default 12

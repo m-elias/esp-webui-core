@@ -328,7 +328,7 @@ static void lowCheck(AsyncWebServerRequest *r, const char *when) {
   const String line = "lowest now " + String(m / 1024) + " KB (free " + String(memFree() / 1024) + " KB), " +
                      when + " " + String(r->methodToString()) + " " + r->url();
   devlog::add("memory", line.c_str());
-  appNote("memory: " + line);
+  if (devlog::on()) appNote("memory: " + line);   // without a device log, add() passed it on
 }
 
 // Requests being answered right now (for memory notes: a page load is several at once).
@@ -385,7 +385,7 @@ static bool tooLow(AsyncWebServerRequest *r) {
     const String line = "busy (503) to " + String(r->methodToString()) + " " + r->url() + ": free " + String(f / 1024) +
                         " KB, block " + String(b / 1024) + " KB (" + String(s_busyCount) + " so far)";
     devlog::add("memory", line.c_str());
-    appNote("memory: " + line);
+    if (devlog::on()) appNote("memory: " + line);   // without a device log, add() passed it on
   }
   AsyncWebServerResponse *res = r->beginResponse(503, "text/plain", "Busy: try again in a moment.");
   res->addHeader("Retry-After", "1");
@@ -410,7 +410,7 @@ static void stackCheck(AsyncWebServerRequest *r) {
                       String(CONFIG_ASYNC_TCP_STACK_SIZE) + " bytes used at most, after " +
                       String(r->methodToString()) + " " + r->url();
   devlog::add("memory", line.c_str());
-  appNote("memory: " + line);
+  if (devlog::on()) appNote("memory: " + line);   // without a device log, add() passed it on
 }
 
 static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
