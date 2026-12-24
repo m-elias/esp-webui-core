@@ -85,6 +85,19 @@
 #define WEBUI_TURN_WAIT_MS 8000
 #endif
 
+// Drop the request headers the library doesn't read as soon as a request arrives (each keeps
+// ~1 KB of them until answered). WEBUI_KEEP_HEADERS: the project's own, as "Name", "Name",
+#ifndef WEBUI_TRIM_HEADERS
+#if defined(ESP8266)
+#define WEBUI_TRIM_HEADERS 1
+#else
+#define WEBUI_TRIM_HEADERS 0
+#endif
+#endif
+#ifndef WEBUI_KEEP_HEADERS
+#define WEBUI_KEEP_HEADERS
+#endif
+
 // ESP8266: run the radio as 802.11g (not n) while the setup hotspot is up. Some laptop Wi-Fi
 // cards (Intel AX among them) lose most packets on an ESP8266 hotspot in n mode. The radio
 // goes back to n at the next join with the hotspot closed.

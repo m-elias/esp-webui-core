@@ -339,6 +339,18 @@ void sendJson(AsyncWebServerRequest *r, const String &j) {
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }
+// A JSON just made (a temporary): the answer sends from that String itself, not a copy of it.
+void sendJson(AsyncWebServerRequest *r, String &&j) {
+  auto s = std::make_shared<String>(std::move(j));
+  AsyncWebServerResponse *res = r->beginResponse("application/json", s->length(),
+      [s](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+        const size_t n = std::min(maxLen, (size_t)s->length() - index);
+        memcpy(buf, s->c_str() + index, n);
+        return n;
+      });
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
 
 void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson) {
   if (err.length()) r->send(400, "text/plain", err);
@@ -373,7 +385,9 @@ void loop() {
 
 static String statusJson() {
   const bool wl = net::wifiLinked();
-  String j = "{";
+  String j;
+  j.reserve(1200);                 // the whole answer, with the project's part, in one piece
+  j = "{";
   j += "\"fw\":\"" FW_VERSION "\",";
   j += "\"board\":\"" + net::jsonEscape(BOARD_NAME) + "\",";
   j += "\"mode\":\"" + String(net::modeName()) + "\",";
@@ -843,6 +857,20 @@ void begin() {
   s_ui.begin("ui", false);
   s_accent = s_ui.getString("accent", "");
 
+#if WEBUI_TRIM_HEADERS
+  // Each request keeps every header the browser sent (~1 KB) until it's answered; a page
+  // load is ~10 requests at once. Keep only those read here (and WEBUI_KEEP_HEADERS).
+  static AsyncHeaderFreeMiddleware s_headers;
+  static const char *const KEEP[] = { "Host", "Cookie", "Accept", "Accept-Encoding", "Content-Type",
+      "Content-Length", "Upgrade", "Connection", "Sec-WebSocket-Key", "Sec-WebSocket-Version",
+      "Sec-WebSocket-Protocol", "Sec-WebSocket-Extensions", WEBUI_KEEP_HEADERS
+#if CAPTIVE_DIAG
+      "User-Agent",
+#endif
+  };
+  for (const char *h : KEEP) if (h && *h) s_headers.keep(h);
+  s_server.addMiddleware(&s_headers);
+#endif
   // Diagnostic: log every request while the setup hotspot is up (-DCAPTIVE_DIAG=1).
   s_server.addMiddleware([](AsyncWebServerRequest *r, ArMiddlewareNext next) {
     if (CAPTIVE_DIAG && net::mode() == net::Mode::Hotspot) {

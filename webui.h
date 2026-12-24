@@ -46,6 +46,7 @@ void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, con
 // paused; after WEBUI_TURN_WAIT_MS it gets "busy". sendPage, sendProgmem and sendGzip use it.
 void sendInTurn(AsyncWebServerRequest *r, std::function<void(AsyncWebServerRequest *)> fn);
 void sendJson(AsyncWebServerRequest *r, const String &json);
+void sendJson(AsyncWebServerRequest *r, String &&json);        // a temporary: sent without a copy
 // An answer sent in pieces, made one at a time as the connection takes them, so a long
 // list never sits in memory whole. piece(i, out): fill out with piece i (it may stay
 // empty), return false when there are no more. disposition: a download's file name, or null.

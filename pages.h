@@ -373,9 +373,8 @@ async function saveIp(){
   else if(ipCfg.cur.via==k) msg(fixed?'Saved. The device is now at '+d.ip+'.':'Saved. The device gets its address from the router again. Find it at http://'+(last?last.host:'')+'.local/',true);
   else msg('Saved. It\'s used the next time the device connects that way.',true);
 }
-ipLoad(true); wuiEvery(()=>ipLoad(false),5000);
-
-load(); wuiEvery(load,2000);
+// One request after another (DESIGN.md, Memory): status, then the address settings.
+(async()=>{ await load(); await ipLoad(true); wuiEvery(load,2000); wuiEvery(()=>ipLoad(false),5000); })();
 </script></body></html>)rawliteral";
 
 const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"rawliteral(

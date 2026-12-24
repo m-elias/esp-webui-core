@@ -157,6 +157,9 @@ shared code, not in one project.
   broken (browsers don't try it again), so waiting beats refusing. A project sends its own
   big files with `sendPage`, `sendProgmem`, `sendGzip` or `sendInTurn()`, never a bare
   `send()` of a flash or LittleFS file.
+- **Requests keep only the headers that are read** (`WEBUI_TRIM_HEADERS`, on for the
+  ESP8266): the rest (~1 KB a request) go as soon as it arrives. A project that reads
+  another header adds it to `WEBUI_KEEP_HEADERS`.
 - **A page loads its data one request after another**, not all at once: each open
   request holds a send buffer, so ten requests together dip memory far lower than the
   same ten in a row (`(async()=>{ await a(); await b(); })()`).
