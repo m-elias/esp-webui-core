@@ -68,6 +68,11 @@ static uint32_t sum(const Rtc &r) {
   return h;
 }
 static bool rtcValid() { return s_rtc.magic == MAGIC && s_rtc.check == sum(s_rtc); }
+// The record is written from the main loop (once a second) and from the web server's
+// task (because(): Update, Restart button…). Each change and its check value are made
+// under this lock, so one can't catch the other half-way and wipe the record (a planned
+// restart then showed as "Restarted by the firmware", with no figures).
+static portMUX_TYPE s_rtcMux = portMUX_INITIALIZER_UNLOCKED;
 
 static void rtcStart() {
   memset(&s_rtc, 0, sizeof s_rtc);
@@ -210,21 +215,26 @@ void begin() {
 void loop() {
   if (millis() - s_lastMs < 1000) return;
   s_lastMs = millis();
-  if (!rtcValid()) rtcStart();
-  s_rtc.upSec = (uint32_t)(esp_timer_get_time() / 1000000);
+  const uint32_t up = (uint32_t)(esp_timer_get_time() / 1000000);
   const uint32_t mh = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   const uint32_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+  // What the web server was answering around a new low (a page load is several
+  // requests; the oldest is kept). Checked once a second, so a short dip may show the
+  // requests just after it; "" = none, e.g. Wi-Fi traffic between requests. Read
+  // before taking the lock (it takes its own).
+  String w;
   if (mh < s_rtc.minHeap) {
-    s_rtc.minHeap = mh;
-    // What the web server was answering around then (a page load is several requests;
-    // the oldest is kept). Checked once a second, so a short dip may show the requests
-    // just after it; "" = none, e.g. Wi-Fi traffic between requests.
-    String w = webui::requestsNow();
+    w = webui::requestsNow();
     const int cut = w.indexOf(" (");
     if (cut >= 0) w.remove(cut);
-    strlcpy(s_rtc.lowAt, w.c_str(), sizeof s_rtc.lowAt);
   }
+  portENTER_CRITICAL(&s_rtcMux);
+  if (!rtcValid()) rtcStart();
+  s_rtc.upSec = up;
+  if (mh < s_rtc.minHeap) { s_rtc.minHeap = mh; strlcpy(s_rtc.lowAt, w.c_str(), sizeof s_rtc.lowAt); }
   if (lb < s_rtc.minBlock) s_rtc.minBlock = lb;
+  s_rtc.check = sum(s_rtc);
+  portEXIT_CRITICAL(&s_rtcMux);
 
   // The time, for the record. Devices that don't set their clock themselves get it
   // from the internet here (UTC; pages show it in the browser's own time zone).
@@ -240,20 +250,24 @@ void loop() {
   }
   const time_t t = time(nullptr);
   if (t >= CLOCK_OK) {
+    portENTER_CRITICAL(&s_rtcMux);
     s_rtc.epoch = (uint32_t)t;
+    s_rtc.check = sum(s_rtc);
+    portEXIT_CRITICAL(&s_rtcMux);
     if (!s_atDone) {             // the restart happened about when this run started
       s_atDone = true;
       s_recs[0].at = (uint32_t)t - s_rtc.upSec;
       save();
     }
   }
-  s_rtc.check = sum(s_rtc);
 }
 
 void because(const char *why) {
+  portENTER_CRITICAL(&s_rtcMux);
   if (!rtcValid()) rtcStart();
   strlcpy(s_rtc.why, why, sizeof s_rtc.why);
   s_rtc.check = sum(s_rtc);
+  portEXIT_CRITICAL(&s_rtcMux);
 }
 
 String json() {
