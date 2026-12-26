@@ -90,6 +90,8 @@ void appNote(const String &line);
 // a sentence saying where it comes from. The Network page shows it in place of the name's
 // Save button, and /api/hostname refuses. "" (the default) = the Network page sets it.
 String appHostnameFixed();
+// The setup hotspot's WPA2 password, e.g. one per device ("" = open). Default: WEBUI_HOTSPOT_PASS.
+String appHotspotPassword();
 
 // Memory figures for the internal heap that malloc/String/new use (8-bit). Not
 // ESP.getFreeHeap() and friends: those count all internal memory, including memory

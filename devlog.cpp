@@ -31,6 +31,28 @@ void add(const char *tag, const char *msg) {
 #endif
 }
 
+int count() {
+#if WEBUI_LOG_LINES > 0
+  return s_count;
+#else
+  return 0;
+#endif
+}
+
+bool line(int i, char *out, size_t n, uint32_t &atMs) {
+#if WEBUI_LOG_LINES > 0
+  if (i < 0 || i >= s_count || !n) return false;
+  const int k = (s_next - s_count + i + WEBUI_LOG_LINES) % WEBUI_LOG_LINES;
+  portENTER_CRITICAL(&s_mux);
+  strlcpy(out, s_text[k], n < (size_t)LEN ? n : (size_t)LEN); atMs = s_at[k];
+  portEXIT_CRITICAL(&s_mux);
+  return true;
+#else
+  (void)i; (void)out; (void)n; (void)atMs;
+  return false;
+#endif
+}
+
 String json() {
   String j = "[";
 #if WEBUI_LOG_LINES > 0

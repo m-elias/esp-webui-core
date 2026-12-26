@@ -98,6 +98,26 @@
 #define WEBUI_KEEP_HEADERS
 #endif
 
+// Setup hotspot with a saved Wi-Fi network: opens once Wi-Fi has been missing this long (not
+// joined since start-up, or lost), and the network is tried again every 30 s until then.
+// 30 s by default; a hands-off device may wait minutes so a router restart opens no hotspots.
+#ifndef WEBUI_HOTSPOT_AFTER_MS
+#define WEBUI_HOTSPOT_AFTER_MS 30000
+#endif
+// The hotspot's WPA2 password ("" = an open network). A project can make one per device
+// with the appHotspotPassword() hook (webui.h) instead. 8 characters at least, else open.
+#ifndef WEBUI_HOTSPOT_PASS
+#define WEBUI_HOTSPOT_PASS ""
+#endif
+// A built-in Wi-Fi network, used when none is saved (and again after "forget"). "" = none:
+// the setup hotspot opens instead.
+#ifndef WEBUI_DEFAULT_SSID
+#define WEBUI_DEFAULT_SSID ""
+#endif
+#ifndef WEBUI_DEFAULT_PASS
+#define WEBUI_DEFAULT_PASS ""
+#endif
+
 // ESP8266: run the radio as 802.11g (not n) while the setup hotspot is up. Some laptop Wi-Fi
 // cards (Intel AX among them) lose most packets on an ESP8266 hotspot in n mode. The radio
 // goes back to n at the next join with the hotspot closed.

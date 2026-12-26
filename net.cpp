@@ -9,9 +9,11 @@
 //    any setup hotspot closes (at once if empty, else after HOTSPOT_CLOSE_MS).
 //  - Ethernet down (no cable, no DHCP): the Wi-Fi rules below apply. No saved
 //    network: the setup hotspot starts after NO_NET_HOTSPOT_MS.
-//  - Saved network? Join it. Not joined within 30 s -> start a hotspot
-//    (AP+STA) so a phone can reach the setup page.
-//  - Lost the network for 30 s while connected -> hotspot again.
+//  - Saved network (or the built-in WEBUI_DEFAULT_SSID)? Join it. Not joined
+//    within 30 s -> start a hotspot (AP+STA) so a phone can reach the setup page;
+//    with WEBUI_HOTSPOT_AFTER_MS longer, keep retrying every 30 s until Wi-Fi has
+//    been missing that long.
+//  - Lost the network for 30 s while connected -> hotspot again (same wait).
 //  - In hotspot mode the saved network is retried every 60 s, but only while
 //    nobody is connected to the hotspot (retrying can move the radio channel
 //    and drop hotspot clients).
@@ -39,6 +41,7 @@
 #include "net.h"
 #include "webui_config.h"
 #include "platform.h"
+#include "webui.h"          // appHotspotPassword()
 #include "eth.h"
 #include "captive_dns.h"
 #include "hotspot_dhcp_esp8266.h"
@@ -93,6 +96,8 @@ static bool        s_hotspotUp  = false;
 static bool        s_mdnsUp     = false;
 static uint32_t    s_closeAt    = 0;     // hotspot close deadline after joining (0 = none)
 static bool        s_rejoined   = false; // already rejoined during this outage
+static uint32_t    s_outSince   = 0;     // Wi-Fi missing since (0 = joined): the hotspot waits WEBUI_HOTSPOT_AFTER_MS
+static bool        s_waitNoted  = false; // said once per outage that the hotspot waits
 static uint32_t    s_nextRoam   = 0;     // next roaming check (millis)
 static volatile bool s_roamScan = false; // a roaming scan is running (not a web-page scan)
 static bool        s_wifiStarted = false;// the station (or hotspot) has been started since boot
@@ -176,7 +181,9 @@ static void startHotspot() {
 #endif
   // Open network (easy first-time setup). With no saved network we pin it to
   // channel 1; in AP+STA mode the channel follows the saved network's.
-  if (!WiFi.softAP(apName.c_str(), nullptr, 1)) {
+  const String apPass = webui::appHotspotPassword();
+  const bool locked = apPass.length() >= 8;      // WPA2 needs 8 characters at least
+  if (!WiFi.softAP(apName.c_str(), locked ? apPass.c_str() : nullptr, 1)) {
     logf("ERROR: hotspot \"%s\" failed to start", apName.c_str());
   }
   // Most compatible radio settings for older laptop adapters: 20 MHz, b/g/n.
@@ -203,8 +210,8 @@ static void startHotspot() {
   s_mode = Mode::Hotspot;
   s_stateSince = s_lastRetry = millis();
   startMdns();
-  logf("hotspot up: \"%s\" (open, channel %d) at http://%s/",
-       apName.c_str(), WiFi.channel(), HOTSPOT_IP.toString().c_str());
+  logf("hotspot up: \"%s\" (%s, channel %d) at http://%s/",
+       apName.c_str(), locked ? "WPA2" : "open", WiFi.channel(), HOTSPOT_IP.toString().c_str());
 }
 
 static void stopHotspot() {
@@ -346,8 +353,8 @@ static String defaultHostname() {
 
 void begin() {
   prefs.begin("net", false);
-  s_ssid = prefs.getString("ssid", "");
-  s_pass = prefs.getString("pass", "");
+  s_ssid = prefs.getString("ssid", WEBUI_DEFAULT_SSID);   // none saved: the built-in one, if any
+  s_pass = prefs.getString("pass", WEBUI_DEFAULT_PASS);
   s_ssid2 = prefs.getString("ssid2", "");
   s_pass2 = prefs.getString("pass2", "");
   s_host = prefs.getString("host", defaultHostname());
@@ -482,9 +489,14 @@ static void applyPending() {
       if (s_mode != Mode::Ethernet) { joinFresh(0); if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); } }
     } else {
       prefs.remove("ssid"); prefs.remove("pass");
-      s_ssid = ""; s_pass = "";
-      logf("saved network forgotten");
-      if (s_mode != Mode::Ethernet) startHotspot();
+      s_ssid = WEBUI_DEFAULT_SSID; s_pass = WEBUI_DEFAULT_PASS;
+      if (s_ssid.length()) {              // back to the built-in network
+        logf("saved network forgotten; back to the built-in \"%s\"", s_ssid.c_str());
+        if (s_mode != Mode::Ethernet) { joinFresh(0); if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); } }
+      } else {
+        logf("saved network forgotten");
+        if (s_mode != Mode::Ethernet) startHotspot();
+      }
     }
   }
   if (s_pendingForgetBackup) {
@@ -602,6 +614,20 @@ static void gatewayCheck(uint32_t now) {
   else { s_offWifi = true; startStation(); s_mode = Mode::Connecting; s_stateSince = now; }
 }
 
+// The hotspot may open: Wi-Fi has been missing for WEBUI_HOTSPOT_AFTER_MS (30 s by default,
+// the same as the join and lost timeouts, so then it opens at once as it always has).
+static bool hotspotDue(uint32_t now) {
+  if (!s_outSince) s_outSince = now;
+  if (now - s_outSince + 1000 >= WEBUI_HOTSPOT_AFTER_MS) return true;   // (+1 s: the timeouts start a moment earlier)
+  if (!s_waitNoted) {
+    s_waitNoted = true;
+    logf("no Wi-Fi: trying again every %lus; setup hotspot after %lu min without it",
+         CONNECT_TIMEOUT_MS / 1000, (unsigned long)(WEBUI_HOTSPOT_AFTER_MS / 60000));
+  }
+  return false;
+}
+static void wifiBack() { s_outSince = 0; s_waitNoted = false; }
+
 void loop() {
 #if WEBUI_ESP8266
   if (s_mdnsUp) MDNS.update();
@@ -633,11 +659,13 @@ void loop() {
         else { logf("no saved Wi-Fi network"); startHotspot(); }
         break;
       }
+      if (!linked && !s_outSince) s_outSince = now;
       if (s_ssid.isEmpty()) {            // Ethernet lost, nothing to join
         if (now - s_stateSince > NO_NET_HOTSPOT_MS) startHotspot();
         break;
       }
       if (linked) {
+        wifiBack();
         s_mode = Mode::Connected; s_stateSince = now; s_lostSince = 0;
         logf("connected to \"%s\"%s via %s ch %d, IP %s, signal %d dBm",
              curSsid().c_str(), s_active ? " (backup)" : "", WiFi.BSSIDstr().c_str(), WiFi.channel(),
@@ -653,8 +681,12 @@ void loop() {
           s_active ^= 1;
           s_stateSince = now;
           startStation();
-        } else {
+        } else if (hotspotDue(now)) {
           startHotspot();
+        } else {                                 // not yet: try the network(s) again
+          s_triedOther = false;
+          s_stateSince = now;
+          startStation();
         }
       }
       break;
@@ -665,9 +697,10 @@ void loop() {
           logf("link back via %s ch %d, signal %d dBm", WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.RSSI());
           s_lostSince = 0; s_nextRoam = now + ROAM_FIRST_MS;
         }
+        if (s_outSince) wifiBack();
         roamCheck(now);
       } else {
-        if (!s_lostSince) { s_lostSince = now; s_rejoined = false; logf("link lost, waiting for auto-reconnect"); }
+        if (!s_lostSince) { s_lostSince = now; s_rejoined = false; if (!s_outSince) s_outSince = now; logf("link lost, waiting for auto-reconnect"); }
         else if (!s_rejoined && now - s_lostSince > LOST_REJOIN_MS) {
           // Auto-reconnect retries the same AP; a fresh join picks the strongest
           // one still on the air (and drops any AP chosen by roaming).
@@ -683,8 +716,11 @@ void loop() {
             s_triedOther = true;
             s_mode = Mode::Connecting; s_stateSince = now;
             startStation();
-          } else {
+          } else if (hotspotDue(now)) {
             startHotspot();
+          } else {                               // not yet: keep trying to join
+            s_mode = Mode::Connecting; s_stateSince = now;
+            startStation();
           }
         }
       }
@@ -700,6 +736,7 @@ void loop() {
         }
         if (empty || (s_closeAt && (int32_t)(now - s_closeAt) >= 0)) {
           stopHotspot();
+          wifiBack();
           s_mode = Mode::Connected; s_stateSince = now;
           logf("connected to \"%s\", IP %s", curSsid().c_str(), WiFi.localIP().toString().c_str());
           s_nextRoam = now + ROAM_FIRST_MS;

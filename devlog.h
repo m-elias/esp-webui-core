@@ -9,4 +9,7 @@ namespace devlog {
 void add(const char *tag, const char *msg);   // also printed on the serial port
 String json();                                // [[seconds since start, "tag: text"], ...] oldest first
 bool on();
+int count();                                  // lines kept now
+// Line i (0 = oldest) as "tag: text" into out, and when it was noted (ms since start).
+bool line(int i, char *out, size_t n, uint32_t &atMs);
 }

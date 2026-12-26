@@ -56,6 +56,7 @@ __attribute__((weak)) void appSignedOut(int) {}
 __attribute__((weak)) void appUpdating(bool) {}
 __attribute__((weak)) void appNote(const String &) {}
 __attribute__((weak)) String appHostnameFixed() { return String(); }
+__attribute__((weak)) String appHotspotPassword() { return WEBUI_HOTSPOT_PASS; }
 
 #if WEBUI_ESP8266
 uint32_t memFree()   { return ESP.getFreeHeap(); }
