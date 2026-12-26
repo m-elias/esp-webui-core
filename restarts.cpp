@@ -9,6 +9,7 @@
 #include <esp_sntp.h>
 #include <esp_app_desc.h>
 #include <esp_core_dump.h>
+#include <esp_memory_utils.h>
 #include <esp_flash.h>
 #include <esp_crc.h>
 #include <time.h>
@@ -131,12 +132,28 @@ static void readCrash(Rec &r) {
     char a[12];
     snprintf(a, sizeof a, "0x%08lx", (unsigned long)sm->exc_pc);
     c += a;
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
     for (uint32_t i = 0; i < sm->exc_bt_info.depth && i < 16; i++) {
       if (c.length() > sizeof(r.crash) - 13) break;
       snprintf(a, sizeof a, " 0x%08lx", (unsigned long)sm->exc_bt_info.bt[i]);
       c += a;
     }
     if (sm->exc_bt_info.corrupted) c += " (cut)";
+#else
+    // RISC-V chips (P4, C3, ...) save no list of callers: the return address, then every
+    // code address found on the saved stack ("stack:"). Some of those are left over from
+    // earlier calls, so read them as possible callers.
+    snprintf(a, sizeof a, " 0x%08lx", (unsigned long)sm->ex_info.ra);
+    c += a;
+    c += " stack:";
+    const uint32_t *w = (const uint32_t *)sm->exc_bt_info.stackdump;
+    const uint32_t n = min((uint32_t)sizeof(sm->exc_bt_info.stackdump), sm->exc_bt_info.dump_size) / 4;
+    for (uint32_t i = 0; i < n && c.length() <= sizeof(r.crash) - 13; i++) {
+      if (!esp_ptr_executable((const void *)w[i])) continue;
+      snprintf(a, sizeof a, " 0x%08lx", (unsigned long)w[i]);
+      c += a;
+    }
+#endif
     strlcpy(r.crash, c.c_str(), sizeof r.crash);
     devlog::add("crash report", r.crash);
   }

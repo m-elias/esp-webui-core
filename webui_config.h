@@ -20,7 +20,7 @@
 #define BUTTON_PIN -1               // no recovery button
 #endif
 
-// Wired Ethernet when board.h gives the PHY (LAN8720 boards); otherwise Wi-Fi only.
+// Wired Ethernet when board.h gives the PHY (e.g. LAN8720 or IP101 boards); otherwise Wi-Fi only.
 #if defined(ETH_PHY_TYPE_)
 #define WEBUI_ETH 1
 #else
@@ -85,6 +85,13 @@
 // Backup & restore: what the backup holds, in one sentence (Update page).
 #ifndef WEBUI_BACKUP_WHAT
 #define WEBUI_BACKUP_WHAT "One file with this device's settings."
+#endif
+
+// Runs right after a backup file is read, before any check, as JS with `b` = the backup.
+// It may change b, e.g. to accept a sister project's backups:
+//   "if(b.app==='Other Device'){ b.app='This Device'; delete b.secrets; }"
+#ifndef WEBUI_RESTORE_PREP_JS
+#define WEBUI_RESTORE_PREP_JS ""
 #endif
 
 // The project's part of a restore, as JS: an async function body run with

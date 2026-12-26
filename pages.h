@@ -1187,6 +1187,7 @@ async function restoreBackup(f,ui){
   const msg=ui.msg, note=ui.note||(()=>{});
   const post=async(url,data)=>{const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};};
   let b; try{ b=JSON.parse(await f.text()); }catch(e){ msg('That file isn\'t a backup (not readable).',false); return false; }
+  )rawliteral" WEBUI_RESTORE_PREP_JS R"rawliteral(
   if(b.app!==")rawliteral" APP_NAME R"rawliteral("){ msg('That file isn\'t a backup from this kind of device.',false); return false; }
   if(b.format>)rawliteral" WEBUI_BACKUP_FORMAT R"rawliteral(){ msg('That backup is from newer firmware. Update this device first, then restore.',false); return false; }
   let pw=null;

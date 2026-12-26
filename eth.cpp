@@ -1,4 +1,4 @@
-// esp-webui-core — wired Ethernet (LAN8720)
+// esp-webui-core — wired Ethernet (an RMII PHY set in board.h: LAN8720, IP101, ...)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "devlog.h"
 #include "eth.h"
