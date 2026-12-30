@@ -35,6 +35,7 @@
 //    every minute and move to an AP that is clearly stronger (roaming; the
 //    ESP32 doesn't do this on its own).
 
+#include <soc/soc_caps.h>
 #include "devlog.h"
 #include "net.h"
 #include "webui_config.h"
@@ -632,7 +633,12 @@ String hotspotSsid() {
   // Factory MAC from the chip's eFuse: always valid, regardless of radio mode.
   uint8_t mac[6] = {0};
   // Chips without their own Wi-Fi (ESP32-P4) have no Wi-Fi address: use the chip's own.
-  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) esp_efuse_mac_get_default(mac);
+  // (Not asked for: the refusal logs an error each time, and pages ask every 2 s.)
+#if SOC_WIFI_SUPPORTED
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#else
+  esp_efuse_mac_get_default(mac);
+#endif
   char buf[24]; snprintf(buf, sizeof(buf), APP_HOTSPOT_PREFIX "%02X%02X", mac[4], mac[5]);
   return buf;
 }
