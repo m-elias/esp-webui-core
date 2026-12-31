@@ -253,8 +253,17 @@ async function load(){
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
     if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; if(s.backup)$('ssid2').value=s.backup; }   // once: never over what's being typed
+    pwHints();
   }catch(e){}
 }
+// "Unchanged" while the name is the saved network's and a password is saved for it: a blank
+// field then keeps it. Another name: empty, since blank means an open network there.
+function pwHints(){
+  if(!last) return;
+  $('pass').placeholder=last.passSet&&$('ssid').value.trim()==last.ssid?'Unchanged':'';
+  $('pass2').placeholder=last.backupPassSet&&$('ssid2').value.trim()==last.backup?'Unchanged':'';
+}
+$('ssid').addEventListener('input',pwHints); $('ssid2').addEventListener('input',pwHints);
 async function scan(){
   $('scanBtn').disabled=true;$('scanBtn').textContent='Scanning…';$('nets').innerHTML='';
   for(let i=0;i<20;i++){
@@ -268,7 +277,7 @@ async function scan(){
         ||'<li>No networks found</li>';
       document.querySelectorAll('#nets li[data-ssid]').forEach(li=>li.onclick=()=>{
         const f=pickInto, p=f=='ssid2'?'pass2':'pass';
-        $(f).value=li.dataset.ssid;$(p).value='';$(p).focus();});
+        $(f).value=li.dataset.ssid;$(p).value='';pwHints();$(p).focus();});
       break;
     }
     await new Promise(r=>setTimeout(r,700));

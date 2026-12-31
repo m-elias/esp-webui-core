@@ -70,6 +70,10 @@ shared code, not in one project.
   typing (the Network page's device-name bug).
 - **Passwords.** Every password field gets a Show button automatically (`/webui.js`);
   don't add your own. New passwords are asked for twice.
+  When one is saved and a blank field keeps it, the empty field shows "Unchanged" as its
+  placeholder (faded). Drop it when blank would mean something else, e.g. the Network
+  page once another network's name is typed. The page is only told that one is saved,
+  never the password.
 - **Enter** moves to the next field in the card, and on the last one presses the
   card's main button.
 - **Numbers** get − / + steppers automatically (`type="number"`).

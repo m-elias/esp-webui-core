@@ -247,6 +247,9 @@ static String statusJson() {
   j += "\"mode\":\"" + String(net::modeName()) + "\",";
   j += "\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",";
   j += "\"backup\":\"" + net::jsonEscape(net::backupSsid()) + "\",";
+  // Whether a password is saved, never the password: the Network page shows "Unchanged".
+  j += "\"passSet\":" + String(net::savedPass().length() ? "true" : "false") +
+       ",\"backupPassSet\":" + String(net::backupPass().length() ? "true" : "false") + ",";
   j += "\"active\":\"" + net::jsonEscape(net::activeSsid()) + "\",\"onBackup\":" + String(net::onBackup() ? "true" : "false") + ",";
   j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
   j += "\"host\":\"" + net::hostname() + "\",";
