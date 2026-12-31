@@ -87,6 +87,13 @@
 #define WEBUI_BACKUP_WHAT "One file with this device's settings."
 #endif
 
+// The project's own cards on the Update page (HTML, with a <script> if they need one),
+// shown between the previous version and the backup. The page's $() and msg() are there;
+// run code from window's load event.
+#ifndef WEBUI_UPDATE_CARDS
+#define WEBUI_UPDATE_CARDS ""
+#endif
+
 // Runs right after a backup file is read, before any check, as JS with `b` = the backup.
 // It may change b, e.g. to accept a sister project's backups:
 //   "if(b.app==='Other Device'){ b.app='This Device'; delete b.secrets; }"

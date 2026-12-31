@@ -427,7 +427,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     <button class="touch-button secondary" id="rbBtn" onclick="rollback()">Switch back</button>
     <p class="hint" id="rbHint">Restarts into the previous firmware. Your settings are kept.</p>
   </div>
-  <div class="card" id="backup">
+)rawliteral" WEBUI_UPDATE_CARDS R"rawliteral(  <div class="card" id="backup">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup &amp; restore</h2>
     <p class="hint">)rawliteral" WEBUI_BACKUP_WHAT R"rawliteral( Keep it somewhere safe; restoring it brings it back, on this device or a replacement.</p>
     <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0">

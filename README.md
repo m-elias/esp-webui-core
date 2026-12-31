@@ -45,7 +45,7 @@ Beside the `.ino`, the project keeps:
 Optional: `WEBUI_ACCENT` (default accent colour), `WEBUI_APP_NAMESPACES` (the
 project's Preferences namespaces, erased by a factory reset), `WEBUI_HEAD_EXTRA`
 (home-screen icons, manifest), `WEBUI_EXTRA_TITLES`, `WEBUI_BACKUP_WHAT`,
-`WEBUI_BACKUP_FORMAT`, `WEBUI_RESTORE_PREP_JS`, `WEBUI_RESTORE_APP_JS`, `WEBUI_ADMIN_LABEL`,
+`WEBUI_BACKUP_FORMAT`, `WEBUI_UPDATE_CARDS`, `WEBUI_RESTORE_PREP_JS`, `WEBUI_RESTORE_APP_JS`, `WEBUI_ADMIN_LABEL`,
 `WEBUI_ACCOUNT_FORGOT`, `WEBUI_USER_PASSWORD` (0 hides other accounts' Password link). Defaults and details: `webui_config.h`.
 
 **`board.h`**: `BOARD_NAME`, `BUTTON_PIN` (-1 = none) and `WEBUI_BUTTON_NAME`
