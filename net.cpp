@@ -33,7 +33,8 @@
 //    (ARP) whether anything already answers on it and refuses if so. After
 //    connecting with a fixed address it checks the gateway answers; if it
 //    doesn't within 8 s, the device uses an automatic address until it restarts
-//    or the setting is saved again, and the Network page says so.
+//    or the setting is saved again, and the Network page says so. The gateway can be
+//    left blank (own network only, no internet): then there's no such check.
 //  - Strongest access point: when several APs share the network name, join
 //    the strongest. While connected, if the signal is below "Good", scan
 //    every minute and move to an AP that is clearly stronger (roaming; the
@@ -257,7 +258,7 @@ static void applyEthIp() {
 static void startGatewayCheck(bool ethIf) {
   s_gwc = {};
   const Fixed *f = ethIf ? (s_fe.ip ? &s_fe : nullptr) : (s_staFixed ? fixedFor(curSsid()) : nullptr);
-  if (!f || (ethIf ? s_offEth : s_offWifi)) return;
+  if (!f || !f->gw || (ethIf ? s_offEth : s_offWifi)) return;   // no gateway set: nothing to ask
   s_gwc.on = true; s_gwc.eth = ethIf; s_gwc.gw = f->gw; s_gwc.next = millis();
 }
 
@@ -806,12 +807,12 @@ String setFixedIp(const String &ssid, bool ethIf, const String &ipS, const Strin
   }
   if (!parseIp(ipS, nf.ip)) return "The address isn't valid (like 192.168.1.50).";
   if (nf.ip) {
-    if (!parseIp(gwS, nf.gw) || !nf.gw) return "Enter the gateway (the router's address, like 192.168.1.1).";
+    if (!parseIp(gwS, nf.gw)) return "The gateway isn't valid (the router's address, like 192.168.1.1). Leave it blank for none.";
     if (!parseIp(maskS, nf.mask) || !nf.mask) return "Enter the subnet mask (usually 255.255.255.0).";
-    if (!parseIp(dnsS, nf.dns)) return "The DNS server isn't valid. Leave it blank to use the gateway.";
+    if (!parseIp(dnsS, nf.dns)) return "The DNS server isn't valid. Leave it blank if unsure.";
     const uint32_t m = ntohl(nf.mask);
     if (m == 0xFFFFFFFF || (m & (~m >> 1))) return "The subnet mask isn't valid (usually 255.255.255.0).";
-    if ((nf.ip & nf.mask) != (nf.gw & nf.mask)) return "The gateway must be on the same network as the address (check the subnet mask).";
+    if (nf.gw && (nf.ip & nf.mask) != (nf.gw & nf.mask)) return "The gateway must be on the same network as the address (check the subnet mask).";
     const uint32_t host = ntohl(nf.ip) & ~m;
     if (host == 0 || host == (~m)) return "That address is reserved on its network; pick another.";
     if (nf.ip == nf.gw) return "The address can't be the gateway's.";

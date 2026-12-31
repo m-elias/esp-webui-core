@@ -205,11 +205,11 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
     </div>
     <div id="ipFields" class="ip-fields" style="display:none">
       <div class="form-group"><label for="ipA">Address</label><input type="text" id="ipA" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50"></div>
-      <div class="form-group"><label for="ipG">Gateway</label><input type="text" id="ipG" inputmode="decimal" autocomplete="off" placeholder="192.168.1.1"></div>
+      <div class="form-group"><label for="ipG">Gateway</label><input type="text" id="ipG" inputmode="decimal" autocomplete="off" placeholder="Optional"></div>
       <div class="form-group"><label for="ipM">Subnet mask</label><input type="text" id="ipM" inputmode="decimal" autocomplete="off" placeholder="255.255.255.0"></div>
       <div class="form-group"><label for="ipD">DNS server</label><input type="text" id="ipD" inputmode="decimal" autocomplete="off" placeholder="Optional"></div>
     </div>
-    <p class="hint" id="ipHint">Use an address outside the range the router hands out (a reservation on the router is better, if you can make one). The device checks nothing else is using it before saving, and goes back to an automatic address if the gateway doesn't answer.</p>
+    <p class="hint" id="ipHint">Use an address outside the range the router hands out (a reservation on the router is better, if you can make one). The device checks nothing else is using it before saving, and goes back to an automatic address if the gateway doesn't answer. Without a gateway it isn't checked, and the device has no internet: it can't set its clock or download anything.</p>
     <button class="touch-button" id="ipSave" data-dirty="own" onclick="saveIp()" disabled>Save address</button>
   </div>
 
@@ -337,7 +337,7 @@ function ipShowFields(){ $('ipFields').style.display=$('ipMode').value=='fixed'?
 function ipPick(){   // fill the fields for the chosen connection (its saved address, or what it has now)
   const k=$('ipFor').value, c=ipCfg[k]||{}, f=c.fixed||{}, cur=ipCfg.cur.via==k?ipCfg.cur:{};
   $('ipMode').value=f.ip?'fixed':'auto';
-  $('ipA').value=f.ip||cur.ip||''; $('ipG').value=f.gw||cur.gw||''; $('ipM').value=f.mask||cur.mask||'255.255.255.0';
+  $('ipA').value=f.ip||cur.ip||''; $('ipG').value=f.ip?(f.gw||''):(cur.gw&&cur.gw!='0.0.0.0'?cur.gw:''); $('ipM').value=f.mask||cur.mask||'255.255.255.0';
   $('ipD').value=f.ip?(f.dns||''):(cur.dns&&cur.dns!=cur.gw&&cur.dns!='0.0.0.0'?cur.dns:'');
   ipShowFields(); ipBase=ipVals(); ipDirty();
 }
@@ -366,7 +366,7 @@ async function saveIp(){
   const d={ip:fixed?a:'',gw:$('ipG').value.trim(),mask:$('ipM').value.trim(),dns:$('ipD').value.trim()};
   if(k=='eth') d.eth='1'; else d.ssid=ipCfg[k].ssid;
   if(fixed){
-    for(const [v,n] of [[d.ip,'address'],[d.gw,'gateway'],[d.mask,'subnet mask']]) if(!ipOk(v)){ msg('Enter the '+n+' as four numbers, like 192.168.1.50.',false); return; }
+    for(const [v,n] of [[d.ip,'address'],[d.gw,'gateway'],[d.mask,'subnet mask']]) if(!ipOk(v)&&(v||n!='gateway')){ msg('Enter the '+n+' as four numbers, like 192.168.1.50.',false); return; }
     if(d.dns&&!ipOk(d.dns)){ msg('Enter the DNS server as four numbers, or leave it blank.',false); return; }
   }
   $('ipSave').disabled=true; $('ipSave').textContent='Checking…';

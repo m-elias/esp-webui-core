@@ -105,7 +105,8 @@ shared code, not in one project.
   (ARP) whether anything already answers on it and refuses if so. After connecting
   with a fixed address it checks the gateway answers within 8 s; if not, it uses an
   automatic address until it restarts or the address is saved again, and the page
-  says so. The recovery button's 10-second hold also puts every connection back to
+  says so. The gateway may be blank (no internet needed): no gateway check then, so a
+  wrong address isn't undone by itself. The recovery button's 10-second hold also puts every connection back to
   automatic. A restore applies fixed addresses from the next join, so nothing moves
   half-way through.
 - Signing out all devices also closes their open pages and connections
