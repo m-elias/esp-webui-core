@@ -934,11 +934,17 @@ const wuiTiles=(function(){
     html:s=>{const e=eth(s);return e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');},
     bar:s=>{const e=eth(s);return e.ip||(e.link?'Waiting for DHCP…':'—');}});
   def('eMac',{label:'MAC',chip:'Ethernet MAC',src:ST,html:s=>L(E(eth(s).mac||'—'))});
-  def('mode',{label:'In use',chip:'Connection',src:ST,html:s=>
-    s.mode=='ethernet'?'<span class="badge ok">Ethernet</span>':
-    s.mode=='connected'?(s.onBackup?'<span class="badge warn">On backup</span>':'<span class="badge ok">Connected</span>'):
-    s.mode=='hotspot'&&s.linked?'<span class="badge ok">Joined '+E(s.ssid)+'</span>':
-    s.mode=='hotspot'?'<span class="badge ap">Setup hotspot</span>':'<span class="badge warn">Connecting…</span>'});
+  // The connection in use: Ethernet, or Wi-Fi with its network and signal. Its address is a
+  // tile of its own (addr), so each can be pinned without the other.
+  const wifiUp=s=>s.mode=='connected'||(s.mode=='hotspot'&&s.linked), wName=s=>E(s.active||(s.onBackup?s.backup:s.ssid));
+  def('mode',{label:'In use',chip:'Connection',src:ST,
+    html:s=>
+      s.mode=='ethernet'?'<span class="badge ok">Ethernet</span>':
+      wifiUp(s)?'<span class="badge '+(s.onBackup?'warn':'ok')+'">Wi-Fi</span>'+L(wName(s))+(s.onBackup?L('(backup)'):''):
+      s.mode=='hotspot'?'<span class="badge ap">Setup hotspot</span>':'<span class="badge warn">Connecting…</span>',
+    bar:s=>wifiUp(s)?'<span class="badge '+(s.onBackup?'warn':'ok')+'">Wi-Fi</span><span class="pd">'+wName(s)+(s.onBackup?' (backup)':'')+'</span>'+
+        (s.rssi?'<span class="pd">'+D.rssi.bar(s)+'</span>':''):
+      D.mode.html(s)});
   def('saved',{label:'Main network',src:ST,html:s=>E(s.ssid||'none')});
   def('saved2',{label:'Backup network',src:ST,html:s=>E(s.backup||'none')});
   def('rssi',{label:'Signal',chip:'Wi-Fi signal',src:ST,html:s=>{ if(!s.linked||!s.rssi) return '—';
@@ -946,7 +952,7 @@ const wuiTiles=(function(){
     return m? m[1]+L(m[2])+L(m[3])+'</span>' : h; },
     bar:s=>s.linked?'<span class="dot '+(s.rssi>=-67?'ok':s.rssi>=-75?'mid':'bad')+'"></span>'+s.rssi+' dBm':'—'});
   def('ap',{label:'Access point',src:ST,html:s=>s.bssid?L(E(s.bssid))+L('channel '+s.channel):'—'});
-  def('addr',{label:'Address',chip:'Wi-Fi address',src:ST,
+  def('addr',{label:'Address in use',chip:'Address in use',src:ST,
     html:s=>(!s.linked&&s.mode=='hotspot')?'<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>':
       '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>',
     bar:s=>E(s.ip)});
@@ -963,7 +969,7 @@ const wuiTiles=(function(){
   function pins(){
     try{
       let p=JSON.parse(localStorage.getItem('pinTiles')||'null');
-      if(!Array.isArray(p)){ p=localStorage.getItem('pinNet')=='1'?['mode','rssi','addr','uptime','ver']:[]; localStorage.setItem('pinTiles',JSON.stringify(p)); localStorage.removeItem('pinNet'); }
+      if(!Array.isArray(p)){ p=localStorage.getItem('pinNet')=='1'?['mode','addr','uptime','ver']:[]; localStorage.setItem('pinTiles',JSON.stringify(p)); localStorage.removeItem('pinNet'); }
       return p;
     }catch(e){ return []; }
   }

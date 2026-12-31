@@ -35,7 +35,9 @@ shared code, not in one project.
   `wuiTiles.fill(src, data)`. Tapping anywhere on the tile (except a link) pins or
   unpins it. Pinned tiles show as value-only chips under the tabs on every page, in the
   pages' order, so each chip keeps its place (admin, this browser only); tapping a chip unpins it. The
-  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Wi-Fi address").
+  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Ethernet address").
+  The "In use" tile's chip covers the connection by itself: Ethernet, or Wi-Fi with the
+  network it's on, "(backup)" and the signal. The address in use is its own tile.
 - **Messages** float at the bottom of the screen (`msg()` in /webui.js, using the
   page's `#msg` box): green for done (goes after 4 s), red for a problem (stays until
   tapped). The page never scrolls or jumps to show one; pages don't define their own

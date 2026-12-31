@@ -579,6 +579,9 @@ select { padding-right:48px; cursor:pointer;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pchip .badge { padding:0 6px; font-size:12px; }
 .pchip .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:2px; }
+.pchip .pd, .pchip .badge { flex:none; }        /* a chip with several details: only the first (the network's name) gives way */
+.pchip .badge + .pd { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.pchip .pd + .pd::before { content:"\00b7"; margin-right:5px; opacity:.6; }
 .pchip.lost { cursor:default; border-color:#7a3a35; }
 /* The pin on each info tile */
 .status-item.tb { position:relative; padding-right:30px; }
