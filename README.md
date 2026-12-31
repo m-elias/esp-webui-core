@@ -6,14 +6,17 @@ it gets the same look, the same sign-in, and the same fixes:
 - **Network**: Wi-Fi that always joins the strongest access point of a network (and
   moves to a stronger one), an optional backup network (used when the main one
   can't be joined, left again once the main one is back), a setup hotspot named after the MAC with a captive
-  "sign in to network" page, `<name>.local` names, optional wired Ethernet first, and
-  an optional fixed IP address per network (checked for clashes before it's saved,
+  "sign in to network" page, `<name>.local` names, wired Ethernet first where
+  the board has it (Wi-Fi takes over while the cable is out), and an optional fixed IP
+  address per network and for Ethernet (the gateway may be blank; checked for clashes before it's saved,
   with a fall-back to automatic if the gateway doesn't answer).
 - **Sign-in**: first-run admin password, sign-in page, Show on every password field,
   sessions kept across restarts (30 days unused), lock-out after wrong passwords,
   optional other accounts (see `accounts.h`), recovery button.
 - **Updates**: firmware upload with progress, automatic rollback if the new version
   doesn't start, switch back to the previous version, backup and restore.
+- **Pinned tiles**: any info tile on the Network and Update pages can be pinned as a chip under
+  the tabs. The "In use" chip shows the connection: Ethernet, or Wi-Fi with its network and signal.
 - **Look**: dark touch-friendly styles, tab bar, accent colour, browser tabs titled
   `<page> - <device name>`, a "lost contact" banner, the shared Settings cards.
 
@@ -46,7 +49,8 @@ Optional: `WEBUI_ACCENT` (default accent colour), `WEBUI_APP_NAMESPACES` (the
 project's Preferences namespaces, erased by a factory reset), `WEBUI_HEAD_EXTRA`
 (home-screen icons, manifest), `WEBUI_EXTRA_TITLES`, `WEBUI_BACKUP_WHAT`,
 `WEBUI_BACKUP_FORMAT`, `WEBUI_UPDATE_CARDS`, `WEBUI_RESTORE_PREP_JS`, `WEBUI_RESTORE_APP_JS`, `WEBUI_ADMIN_LABEL`,
-`WEBUI_ACCOUNT_FORGOT`, `WEBUI_USER_PASSWORD` (0 hides other accounts' Password link). Defaults and details: `webui_config.h`.
+`WEBUI_ACCOUNT_FORGOT`, `WEBUI_SIGNIN_BY_PASSWORD` (1 = no name list; the password decides the
+account), `WEBUI_SIGNIN_HINT`, `WEBUI_USER_PASSWORD` (0 hides other accounts' Password link). Defaults and details: `webui_config.h`.
 
 **`board.h`**: `BOARD_NAME`, `BUTTON_PIN` (-1 = none) and `WEBUI_BUTTON_NAME`
 (e.g. `"BOOT"`), and for wired Ethernet the `ETH_PHY_*` pins (see the soundboard's
@@ -85,7 +89,8 @@ class="status"></div>`. A Settings page places the shared cards:
 **Hooks** (all optional; define them in the project, in `namespace webui`):
 `appNeed(url)` who may open the project's own URLs (default: admin only),
 `appStatus(json)` extra `/api/status` fields, `appMe(json, who)` extra `/api/me`
-fields, `appBackup(json, secrets)` the project's part of the backup,
+fields, `appBackup(json, secrets)` the project's part of the backup (or `appBackupPiece(i, out, secrets)`,
+a piece at a time, for a large one),
 `appSignedOut(user)` close open live connections on a sign-out,
 `appUpdating(on)` a firmware upload started or failed part-way (blank a PSRAM-fed screen while it runs),
 `appBeforeRestart()` just before any restart the library does (e.g. latch an output
@@ -117,7 +122,7 @@ Pages: `/login`, `/setup`, `/network`, `/update`. Icons: `/favicon.ico`,
 `/touch.css`, `/theme.css`, `/webui.js`, `/nav.js`, `/restore.js`.
 APIs: `/api/status`, `/api/me`, `/api/login`, `/api/login/names`, `/api/login/approve`, `/api/logout`,
 `/api/setup`, `/api/setup/restore`, `/api/scan`, `/api/wifi`, `/api/hostname`,
-`/api/forget`, `/api/ip`, `/api/restart`, `/api/fw`, `/api/fw/upload`, `/api/fw/rollback`,
+`/api/forget`, `/api/ip`, `/api/restart`, `/api/fw`, `/api/fw/upload`, `/api/fw/rollback`, `/api/fw/log`, `/api/fw/coredump`,
 `/api/backup`, `/api/restore/secrets`, `/api/settings/ui`, `/api/settings/icon`,
 `/api/settings/icon/default`, `/api/users/admin`,
 `/api/users/signoutall`, `/api/users/factoryreset`.
