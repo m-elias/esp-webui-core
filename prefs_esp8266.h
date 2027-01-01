@@ -44,6 +44,7 @@ public:
     if (!_open || _ro || len > 0xFFFF || strlen(key) > 15) return 0;
     Blob b; load(b);
     size_t vl; int at = find(b, key, vl);
+    if (at >= 0 && vl == len && !memcmp(b.data() + at + 3 + strlen(key), value, len)) return len;   // unchanged: spare the flash
     if (at >= 0) b.erase(b.begin() + at, b.begin() + at + 3 + strlen(key) + vl);
     b.push_back((uint8_t)strlen(key)); b.push_back(len & 0xFF); b.push_back(len >> 8);
     b.insert(b.end(), (const uint8_t *)key, (const uint8_t *)key + strlen(key));
