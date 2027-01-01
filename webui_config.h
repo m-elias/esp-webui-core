@@ -104,6 +104,11 @@
 #ifndef WEBUI_HOTSPOT_AFTER_MS
 #define WEBUI_HOTSPOT_AFTER_MS 30000
 #endif
+// The same wait when the network hasn't been joined yet: since start-up, or since another one was
+// saved (someone is probably waiting for it).
+#ifndef WEBUI_HOTSPOT_JOIN_MS
+#define WEBUI_HOTSPOT_JOIN_MS WEBUI_HOTSPOT_AFTER_MS
+#endif
 // The hotspot's WPA2 password ("" = an open network). A project can make one per device
 // with the appHotspotPassword() hook (webui.h) instead. 8 characters at least, else open.
 #ifndef WEBUI_HOTSPOT_PASS

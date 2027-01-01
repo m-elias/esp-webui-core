@@ -96,7 +96,8 @@ static bool        s_hotspotUp  = false;
 static bool        s_mdnsUp     = false;
 static uint32_t    s_closeAt    = 0;     // hotspot close deadline after joining (0 = none)
 static bool        s_rejoined   = false; // already rejoined during this outage
-static uint32_t    s_outSince   = 0;     // Wi-Fi missing since (0 = joined): the hotspot waits WEBUI_HOTSPOT_AFTER_MS
+static uint32_t    s_outSince   = 0;     // Wi-Fi missing since (0 = joined): the hotspot waits hotspotWait()
+static bool        s_joined     = false; // the saved network has been joined, since start-up or since it was saved
 static bool        s_waitNoted  = false; // said once per outage that the hotspot waits
 static uint32_t    s_nextRoam   = 0;     // next roaming check (millis)
 static volatile bool s_roamScan = false; // a roaming scan is running (not a web-page scan)
@@ -490,6 +491,7 @@ static void applyPending() {
     } else {
       prefs.remove("ssid"); prefs.remove("pass");
       s_ssid = WEBUI_DEFAULT_SSID; s_pass = WEBUI_DEFAULT_PASS;
+      s_joined = false; s_outSince = 0; s_waitNoted = false;
       if (s_ssid.length()) {              // back to the built-in network
         logf("saved network forgotten; back to the built-in \"%s\"", s_ssid.c_str());
         if (s_mode != Mode::Ethernet) { joinFresh(0); if (!s_hotspotUp) { s_mode = Mode::Connecting; s_stateSince = millis(); } }
@@ -530,6 +532,7 @@ static void applyPending() {
     { webui::Lock lk(s_reqMtx); ns = s_newSsid; np = s_newPass; }
     if (np.isEmpty() && ns == s_ssid) np = s_pass;  // keep saved password
     s_ssid = ns; s_pass = np;
+    s_joined = false; s_outSince = 0; s_waitNoted = false;   // the wait starts afresh for it
     prefs.putString("ssid", s_ssid);
     prefs.putString("pass", s_pass);
     if (s_mode == Mode::Ethernet) {      // saved for when Ethernet is down
@@ -614,19 +617,20 @@ static void gatewayCheck(uint32_t now) {
   else { s_offWifi = true; startStation(); s_mode = Mode::Connecting; s_stateSince = now; }
 }
 
-// The hotspot may open: Wi-Fi has been missing for WEBUI_HOTSPOT_AFTER_MS (30 s by default,
+static uint32_t hotspotWait() { return s_joined ? WEBUI_HOTSPOT_AFTER_MS : WEBUI_HOTSPOT_JOIN_MS; }
+// The hotspot may open: Wi-Fi has been missing for that long (30 s by default,
 // the same as the join and lost timeouts, so then it opens at once as it always has).
 static bool hotspotDue(uint32_t now) {
   if (!s_outSince) s_outSince = now;
-  if (now - s_outSince + 1000 >= WEBUI_HOTSPOT_AFTER_MS) return true;   // (+1 s: the timeouts start a moment earlier)
+  if (now - s_outSince + 1000 >= hotspotWait()) return true;   // (+1 s: the timeouts start a moment earlier)
   if (!s_waitNoted) {
     s_waitNoted = true;
     logf("no Wi-Fi: trying again every %lus; setup hotspot after %lu min without it",
-         CONNECT_TIMEOUT_MS / 1000, (unsigned long)(WEBUI_HOTSPOT_AFTER_MS / 60000));
+         CONNECT_TIMEOUT_MS / 1000, (unsigned long)(hotspotWait() / 60000));
   }
   return false;
 }
-static void wifiBack() { s_outSince = 0; s_waitNoted = false; }
+static void wifiBack() { s_outSince = 0; s_waitNoted = false; s_joined = true; }
 
 void loop() {
 #if WEBUI_ESP8266

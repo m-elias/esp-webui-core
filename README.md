@@ -49,7 +49,7 @@ project's Preferences namespaces, erased by a factory reset), `WEBUI_HEAD_EXTRA`
 `WEBUI_ACCOUNT_FORGOT`, `WEBUI_USER_PASSWORD` (0 hides other accounts' Password link),
 `WEBUI_MAX_SENDING` (larger answers sent at once; the rest wait their turn), `WEBUI_HOTSPOT_11G`
 (ESP8266 hotspot in 802.11g), `WEBUI_HOTSPOT_AFTER_MS` (how long Wi-Fi is missing before the
-hotspot opens), `WEBUI_HOTSPOT_PASS` or the `appHotspotPassword()` hook (WPA2), `WEBUI_DEFAULT_SSID` /
+hotspot opens), `WEBUI_HOTSPOT_JOIN_MS` (the same for a network not joined yet), `WEBUI_HOTSPOT_PASS` or the `appHotspotPassword()` hook (WPA2), `WEBUI_DEFAULT_SSID` /
 `WEBUI_DEFAULT_PASS` (a built-in network). Defaults and details: `webui_config.h`.
 
 **`board.h`**: `BOARD_NAME`, `BUTTON_PIN` (-1 = none) and `WEBUI_BUTTON_NAME`
