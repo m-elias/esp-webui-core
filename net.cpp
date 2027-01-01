@@ -312,8 +312,47 @@ static void startGatewayCheck(bool ethIf) {
   s_gwc.on = true; s_gwc.eth = ethIf; s_gwc.gw = f->gw; s_gwc.next = millis();
 }
 
+#if WEBUI_ESP8266
+// Why a join fails, once per attempt: refused (password), not heard, or let in but no address.
+static bool s_linkUp = false;            // the access point let us in
+static int  s_lastReason = -1;           // the last one logged in this attempt
+static const char *reasonText(int r) {
+  switch (r) {
+    case REASON_NO_AP_FOUND:            return "network not heard";
+    case REASON_AUTH_FAIL:
+    case REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case REASON_HANDSHAKE_TIMEOUT:
+    case REASON_MIC_FAILURE:            return "refused: is the password right?";
+    case REASON_AUTH_EXPIRE:
+    case REASON_ASSOC_EXPIRE:
+    case REASON_ASSOC_FAIL:             return "the access point didn't answer";
+    case REASON_ASSOC_TOOMANY:          return "the access point is full";
+    case REASON_BEACON_TIMEOUT:         return "signal lost";
+    default:                            return "ended";
+  }
+}
+static void watchStation() {
+  static WiFiEventHandler up = WiFi.onStationModeConnected([](const WiFiEventStationModeConnected &e) {
+    s_linkUp = true;
+    logf("let in by %02X:%02X:%02X:%02X:%02X:%02X ch %d, waiting for an address", e.bssid[0], e.bssid[1], e.bssid[2], e.bssid[3], e.bssid[4], e.bssid[5], e.channel);
+  });
+  static WiFiEventHandler down = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &e) {
+    s_linkUp = false;
+    if ((int)e.reason == s_lastReason || e.reason == REASON_ASSOC_LEAVE) return;    // ASSOC_LEAVE: our own doing
+    s_lastReason = e.reason;
+    logf("not joined: %s (reason %d)", reasonText(e.reason), (int)e.reason);
+  });
+  static WiFiEventHandler noIp = WiFi.onStationModeDHCPTimeout([]() { logf("no address from the network's DHCP server"); });
+  (void)up; (void)down; (void)noIp;
+}
+#endif
+
 static void startStation() {
   s_wifiStarted = true;
+#if WEBUI_ESP8266
+  watchStation();
+  s_lastReason = -1;
+#endif
   WiFi.setAutoReconnect(true);
   WiFi.setHostname(s_host.c_str());
   if (!s_hotspotUp) WiFi.mode(WIFI_STA);
@@ -679,6 +718,10 @@ void loop() {
         startMdns();
         startGatewayCheck(false);
       } else if (now - s_stateSince > CONNECT_TIMEOUT_MS) {
+#if WEBUI_ESP8266
+        if (s_linkUp) logf("\"%s\" let us in, but gave no address within %lus", curSsid().c_str(), CONNECT_TIMEOUT_MS / 1000);
+        else
+#endif
         logf("could not join \"%s\" within %lus", curSsid().c_str(), CONNECT_TIMEOUT_MS / 1000);
         if (hasBackup() && !s_triedOther) {      // try the other network before the hotspot
           s_triedOther = true;
