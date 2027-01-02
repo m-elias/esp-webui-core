@@ -470,6 +470,7 @@ struct LongScan : ESP8266WiFiScanClass {
     WiFi.scanDelete();
     struct scan_config c;
     memset(&c, 0, sizeof c);
+    c.show_hidden = 1;              // the log then tells "hidden" from "not there"
     c.scan_type = WIFI_SCAN_TYPE_ACTIVE;
     c.scan_time.active.min = 150;
     c.scan_time.active.max = 300;
