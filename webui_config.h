@@ -4,7 +4,7 @@
 // The project keeps two headers beside its .ino (the library sits in the sketch's
 // src/webui folder and finds them there):
 //   app_config.h  APP_NAME, APP_BANNER, APP_HOSTNAME, APP_HOTSPOT_PREFIX,
-//                 APP_FW_MARKER, APP_COOKIE, WEBUI_TABS, and the optional WEBUI_* below
+//                 APP_FW_MARKER, APP_COOKIE, and the optional WEBUI_* below
 //   board.h       BOARD_NAME, BUTTON_PIN (-1 = none), and ETH_PHY_* for wired Ethernet
 // See README.md for each setting.
 #pragma once
@@ -41,7 +41,7 @@
 #define WEBUI_HOSTNAME_MAC 0
 #endif
 
-// Device log on the Update page: how many lines (0 = off, e.g. a project with its own log page).
+// Device log on the page: how many lines (0 = off).
 #ifndef WEBUI_LOG_LINES
 #if defined(ESP8266)
 #define WEBUI_LOG_LINES 12          // the ESP8266 has ~40 KB of RAM for everything
@@ -106,7 +106,7 @@
   "and let go: the password is cleared and everyone is signed out (network and settings stay). " \
   "Holding it 30 seconds erases every setting."
 #else
-#define WEBUI_RECOVERY_TEXT "Forgot the admin password? Re-flash the device and restore a backup."
+#define WEBUI_RECOVERY_TEXT "Forgot the admin password? Erase the device over USB and flash it again; its settings are lost."
 #endif
 #endif
 
