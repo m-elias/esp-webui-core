@@ -1,6 +1,15 @@
 # esp-webui-core
 
-The shared web interface and networking for ESP32 projects. Every project that uses
+The shared web interface and networking for ESP32 projects. There are three versions, each
+a branch kept on purpose, never merged into one:
+
+| Branch | For |
+| --- | --- |
+| [`main`](https://github.com/m-elias/esp-webui-core/tree/main) (this one) | ESP32 |
+| [`esp8266`](https://github.com/m-elias/esp-webui-core/tree/esp8266) | ESP8266, with the shared pages |
+| [`esp8266-plain`](https://github.com/m-elias/esp-webui-core/tree/esp8266-plain) | ESP8266, with one plain page that uses far less memory |
+
+Every project that uses
 it gets the same look, the same sign-in, and the same fixes:
 
 - **Network**: Wi-Fi that always joins the strongest access point of a network (and
@@ -145,8 +154,6 @@ Without them the build still works and Wi-Fi keeps Arduino's own numbers.
 
 ## Not yet
 
-- ESP8266: less memory and different Wi-Fi and update calls; to be added with the
-  first ESP8266 project.
 - `styles.h` still carries the soundboard's fader and musician styles; they move to
   the soundboard once each can be checked on screen.
 

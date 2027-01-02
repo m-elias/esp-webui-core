@@ -42,6 +42,7 @@ struct GzAsset { uint32_t srcLen, srcHash, gzLen; const uint8_t *gz; uint8_t ico
 // gzip, else `plain` as sendProgmem would. HTML is no-store, other files follow cache.
 void sendGzip(AsyncWebServerRequest *r, const char *type, const char *plain, const GzAsset &gz, bool cache);
 void sendJson(AsyncWebServerRequest *r, const String &json);
+void sendJson(AsyncWebServerRequest *r, String &&json);        // a temporary: sent without a copy
 // An answer sent in pieces, made one at a time as the connection takes them, so a long
 // list never sits in memory whole. piece(i, out): fill out with piece i (it may stay
 // empty), return false when there are no more. disposition: a download's file name, or null.

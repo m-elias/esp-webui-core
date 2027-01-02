@@ -28,9 +28,11 @@ several ESP32 projects (each holds it as a git submodule in `src/webui`).
   `git pull --rebase origin main`, push to `main`. Commit the project's new pointer
   only after the device test.
 - Other projects pick up core changes on their own schedule with the check above.
-- Exception: the `esp8266` branch is the ESP8266 port, kept separate from `main` on
-  purpose for now. Don't merge or delete it unless the owner asks. Bring `main` into
-  it from time to time so fixes reach it and the two don't drift apart.
+- Exception: two more long-lived branches, kept apart from `main` on purpose (the owner's
+  decision): `esp8266` (ESP8266 with the shared pages) and `esp8266-plain` (ESP8266 with one
+  plain page). Never merge them into `main` or delete them. Fixes flow one way: merge `main`
+  into `esp8266`, then `esp8266` into `esp8266-plain`, from time to time so they don't drift
+  apart. A fix made there that the ESP32 needs too is made again here by hand.
 
 - ESP32 core 4.0.0 (`core-version.txt`). `NetworkClient`/`WiFiClient::setTimeout`
   takes milliseconds in this core.

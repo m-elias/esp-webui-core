@@ -18,11 +18,17 @@ for ex in "$here"/examples/*/; do
   for b in "${boards[@]}"; do
     echo "== $name on $b"
     log=$(mktemp)
-    if arduino-cli compile -b "$b" --build-property "build.partitions=min_spiffs" \
+    out=$(mktemp -d)
+    if arduino-cli compile -b "$b" --output-dir "$out" --build-property "build.partitions=min_spiffs" \
          --build-property "upload.maximum_size=1966080" \
          --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" \
          --build-property "compiler.cpp.extra_flags=-DWEBUI_WRAP_WIFI_INIT" "$work" >"$log" 2>&1; then
       grep -E "Sketch uses" "$log"
+      # The Update page refuses a .bin without "<APP_FW_MARKER>=": make sure the linker kept it.
+      marker=$(sed -n 's/^#define APP_FW_MARKER *"\([^"]*\)".*/\1/p' "$work/app_config.h")
+      if [ -n "$marker" ] && ! LC_ALL=C grep -aqF "$marker=" "$out/$name.ino.bin"; then
+        echo "FAILED: $name on $b: the firmware has no \"$marker=\" version marker (the Update page would refuse it)"; exit 1
+      fi
     else
       grep -E "error" "$log" | head -20; echo "FAILED: $name on $b"; exit 1
     fi

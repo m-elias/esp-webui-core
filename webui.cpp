@@ -203,8 +203,16 @@ void sendPieces(AsyncWebServerRequest *r, const char *type, std::function<bool(i
   r->send(res);
 }
 
-void sendJson(AsyncWebServerRequest *r, const String &j) {
-  AsyncWebServerResponse *res = r->beginResponse(200, "application/json", j);
+void sendJson(AsyncWebServerRequest *r, const String &j) { sendJson(r, String(j)); }
+// A JSON just made (a temporary): the answer sends from that String itself, not a copy of it.
+void sendJson(AsyncWebServerRequest *r, String &&j) {
+  auto s = std::make_shared<String>(std::move(j));
+  AsyncWebServerResponse *res = r->beginResponse("application/json", s->length(),
+      [s](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+        const size_t n = std::min(maxLen, (size_t)s->length() - index);
+        memcpy(buf, s->c_str() + index, n);
+        return n;
+      });
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }
@@ -241,7 +249,9 @@ void loop() {
 
 static String statusJson() {
   const bool wl = net::wifiLinked();
-  String j = "{";
+  String j;
+  j.reserve(1200);                 // the whole answer, with the project's part, in one piece
+  j = "{";
   j += "\"fw\":\"" FW_VERSION "\",";
   j += "\"board\":\"" + net::jsonEscape(BOARD_NAME) + "\",";
   j += "\"mode\":\"" + String(net::modeName()) + "\",";
