@@ -76,6 +76,10 @@ void loop() {
 }
 ```
 
+**The loop on the ESP8266:** end `loop()` with `delay(20)`, not `delay(1)` or `delay(2)`. Waking
+every 2 ms made the radio lose the access point's slow (1 Mbps) frames: networks that use those rates
+weren't heard, or dropped every 15 s or so, while networks without them worked.
+
 Project pages start with `PAGE_HEAD("<Page> - " APP_NAME)` and a `<div id="msg"
 class="status"></div>`. A Settings page places the shared cards:
 `WEBUI_CARD_ACCENT`, `WEBUI_CARD_THIS_DEVICE`, `WEBUI_CARD_SIGNED_IN`,

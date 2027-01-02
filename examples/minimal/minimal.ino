@@ -38,5 +38,9 @@ void setup() {
 
 void loop() {
   webui::loop();
+#ifdef ESP8266
+  delay(20);               // not shorter: see "The loop on the ESP8266" in the README
+#else
   delay(2);
+#endif
 }
