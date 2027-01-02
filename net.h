@@ -51,7 +51,8 @@ bool setHostname(const String &name);  // validates; returns false if invalid. S
 // Fixed IP address, kept per Wi-Fi network (by name) and for Ethernet. A network
 // without one gets its address from the router. If the gateway doesn't answer
 // from a fixed address, the device uses an automatic one until it restarts or the
-// setting is saved again (ipWarning() says so).
+// setting is saved again (ipWarning() says so). gw "" = none: only its own network is
+// reachable (no internet, no clock from NTP) and there's no gateway check.
 String ipJson();                        // {"main":{..},"backup":{..},"eth":{..},"cur":{..},"warn":".."}
 String ipBackupJson();                  // [{"ssid":..,"ip":..,"gw":..,"mask":..,"dns":..},{"eth":1,..}]
 // Save one: target is a saved network's name, or eth. ip "" = automatic. check: when

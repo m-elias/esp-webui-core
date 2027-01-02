@@ -205,11 +205,11 @@ const char WEBUI_NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"raw
     </div>
     <div id="ipFields" class="ip-fields" style="display:none">
       <div class="form-group"><label for="ipA">Address</label><input type="text" id="ipA" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50"></div>
-      <div class="form-group"><label for="ipG">Gateway</label><input type="text" id="ipG" inputmode="decimal" autocomplete="off" placeholder="192.168.1.1"></div>
+      <div class="form-group"><label for="ipG">Gateway</label><input type="text" id="ipG" inputmode="decimal" autocomplete="off" placeholder="Optional"></div>
       <div class="form-group"><label for="ipM">Subnet mask</label><input type="text" id="ipM" inputmode="decimal" autocomplete="off" placeholder="255.255.255.0"></div>
       <div class="form-group"><label for="ipD">DNS server</label><input type="text" id="ipD" inputmode="decimal" autocomplete="off" placeholder="Optional"></div>
     </div>
-    <p class="hint" id="ipHint">Use an address outside the range the router hands out (a reservation on the router is better, if you can make one). The device checks nothing else is using it before saving, and goes back to an automatic address if the gateway doesn't answer.</p>
+    <p class="hint" id="ipHint">Use an address outside the range the router hands out (a reservation on the router is better, if you can make one). The device checks nothing else is using it before saving, and goes back to an automatic address if the gateway doesn't answer. Without a gateway it isn't checked, and the device has no internet: it can't set its clock or download anything.</p>
     <button class="touch-button" id="ipSave" data-dirty="own" onclick="saveIp()" disabled>Save address</button>
   </div>
 
@@ -255,8 +255,17 @@ async function load(){
         'Then open <a href="http://'+s.host+'.local/">'+s.host+'.local</a> '+
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
+    pwHints();
   }catch(e){}
 }
+// "Unchanged" while the name is the saved network's and a password is saved for it: a blank
+// field then keeps it. Another name: empty, since blank means an open network there.
+function pwHints(){
+  if(!last) return;
+  $('pass').placeholder=last.passSet&&$('ssid').value.trim()==last.ssid?'Unchanged':'';
+  $('pass2').placeholder=last.backupPassSet&&$('ssid2').value.trim()==last.backup?'Unchanged':'';
+}
+$('ssid').addEventListener('input',pwHints); $('ssid2').addEventListener('input',pwHints);
 async function scan(){
   $('scanBtn').disabled=true;$('scanBtn').textContent='Scanning…';$('nets').innerHTML='';
   for(let i=0;i<20;i++){
@@ -270,7 +279,7 @@ async function scan(){
         ||'<li>No networks found</li>';
       document.querySelectorAll('#nets li[data-ssid]').forEach(li=>li.onclick=()=>{
         const f=pickInto, p=f=='ssid2'?'pass2':'pass';
-        $(f).value=li.dataset.ssid;$(p).value='';$(p).focus();});
+        $(f).value=li.dataset.ssid;$(p).value='';pwHints();$(p).focus();});
       break;
     }
     await new Promise(r=>setTimeout(r,700));
@@ -330,7 +339,7 @@ function ipShowFields(){ $('ipFields').style.display=$('ipMode').value=='fixed'?
 function ipPick(){   // fill the fields for the chosen connection (its saved address, or what it has now)
   const k=$('ipFor').value, c=ipCfg[k]||{}, f=c.fixed||{}, cur=ipCfg.cur.via==k?ipCfg.cur:{};
   $('ipMode').value=f.ip?'fixed':'auto';
-  $('ipA').value=f.ip||cur.ip||''; $('ipG').value=f.gw||cur.gw||''; $('ipM').value=f.mask||cur.mask||'255.255.255.0';
+  $('ipA').value=f.ip||cur.ip||''; $('ipG').value=f.ip?(f.gw||''):(cur.gw&&cur.gw!='0.0.0.0'?cur.gw:''); $('ipM').value=f.mask||cur.mask||'255.255.255.0';
   $('ipD').value=f.ip?(f.dns||''):(cur.dns&&cur.dns!=cur.gw&&cur.dns!='0.0.0.0'?cur.dns:'');
   ipShowFields(); ipBase=ipVals(); ipDirty();
 }
@@ -359,7 +368,7 @@ async function saveIp(){
   const d={ip:fixed?a:'',gw:$('ipG').value.trim(),mask:$('ipM').value.trim(),dns:$('ipD').value.trim()};
   if(k=='eth') d.eth='1'; else d.ssid=ipCfg[k].ssid;
   if(fixed){
-    for(const [v,n] of [[d.ip,'address'],[d.gw,'gateway'],[d.mask,'subnet mask']]) if(!ipOk(v)){ msg('Enter the '+n+' as four numbers, like 192.168.1.50.',false); return; }
+    for(const [v,n] of [[d.ip,'address'],[d.gw,'gateway'],[d.mask,'subnet mask']]) if(!ipOk(v)&&(v||n!='gateway')){ msg('Enter the '+n+' as four numbers, like 192.168.1.50.',false); return; }
     if(d.dns&&!ipOk(d.dns)){ msg('Enter the DNS server as four numbers, or leave it blank.',false); return; }
   }
   $('ipSave').disabled=true; $('ipSave').textContent='Checking…';
@@ -428,7 +437,7 @@ const char WEBUI_FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"raw
     <button class="touch-button secondary" id="rbBtn" onclick="rollback()">Switch back</button>
     <p class="hint" id="rbHint">Restarts into the previous firmware. Your settings are kept.</p>
   </div>
-  <div class="card" id="backup">
+)rawliteral" WEBUI_UPDATE_CARDS R"rawliteral(  <div class="card" id="backup">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup &amp; restore</h2>
     <p class="hint">)rawliteral" WEBUI_BACKUP_WHAT R"rawliteral( Keep it somewhere safe; restoring it brings it back, on this device or a replacement.</p>
     <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0">
@@ -472,7 +481,7 @@ function render(f){
     const dl=f.coredump?'<p class="hint" style="margin:-4px 0 8px"><a href="/api/fw/coredump">Download the full report of the last crash</a> ('+kb(f.coredump)+')</p>':'';
     if(f.restarts) $('rsList').innerHTML=f.restarts.map(r=>'<div class="status-item"><span>'+
       (r.bad?'<span class="badge warn">'+r.why+'</span>':r.why)+(r.ver?' <span class="hint">on '+fwv(r.ver)+'</span>':'')+'</span><span>'+(r.at?when(r.at):'')+'</span></div>'+
-      (r.up!=null?'<p class="hint" style="margin:-2px 0 8px" title="Biggest free block: '+kb(r.block)+'">Had run '+upFor(r.up)+' · lowest free memory '+kb(r.min)+'</p>':'')+(r.crash?'<p class="hint" style="margin:-4px 0 8px;font-family:monospace;font-size:12px;word-break:break-all;user-select:all" title="Crash report: copy it to whoever looks after the firmware">'+r.crash+'</p>':'')).join('')||'<p class="hint">None yet.</p>'; if(f.restarts&&dl) $('rsList').insertAdjacentHTML('beforeend',dl);
+      (r.up!=null?'<p class="hint" style="margin:-2px 0 8px" title="Biggest free block: '+kb(r.block)+'">Had run '+upFor(r.up)+' · lowest free memory '+kb(r.min)+(r.lowAt!=null?(r.lowAt?', during '+r.lowAt.replace(/[<&]/g,''):', between requests'):'')+'</p>':'')+(r.crash?'<p class="hint" style="margin:-4px 0 8px;font-family:monospace;font-size:12px;word-break:break-all;user-select:all" title="Crash report: copy it to whoever looks after the firmware">'+r.crash+'</p>':'')).join('')||'<p class="hint">None yet.</p>'; if(f.restarts&&dl) $('rsList').insertAdjacentHTML('beforeend',dl);
     const o=f.other;
     if(o&&o.hasImage){
       $('slotCard').style.display='block';
@@ -926,11 +935,17 @@ const wuiTiles=(function(){
     html:s=>{const e=eth(s);return e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');},
     bar:s=>{const e=eth(s);return e.ip||(e.link?'Waiting for DHCP…':'—');}});
   def('eMac',{label:'MAC',chip:'Ethernet MAC',src:ST,html:s=>L(E(eth(s).mac||'—'))});
-  def('mode',{label:'In use',chip:'Connection',src:ST,html:s=>
-    s.mode=='ethernet'?'<span class="badge ok">Ethernet</span>':
-    s.mode=='connected'?(s.onBackup?'<span class="badge warn">On backup</span>':'<span class="badge ok">Connected</span>'):
-    s.mode=='hotspot'&&s.linked?'<span class="badge ok">Joined '+E(s.ssid)+'</span>':
-    s.mode=='hotspot'?'<span class="badge ap">Setup hotspot</span>':'<span class="badge warn">Connecting…</span>'});
+  // The connection in use: Ethernet, or Wi-Fi with its network and signal. Its address is a
+  // tile of its own (addr), so each can be pinned without the other.
+  const wifiUp=s=>s.mode=='connected'||(s.mode=='hotspot'&&s.linked), wName=s=>E(s.active||(s.onBackup?s.backup:s.ssid));
+  def('mode',{label:'In use',chip:'Connection',src:ST,
+    html:s=>
+      s.mode=='ethernet'?'<span class="badge ok">Ethernet</span>':
+      wifiUp(s)?'<span class="badge '+(s.onBackup?'warn':'ok')+'">Wi-Fi</span>'+L(wName(s))+(s.onBackup?L('(backup)'):''):
+      s.mode=='hotspot'?'<span class="badge ap">Setup hotspot</span>':'<span class="badge warn">Connecting…</span>',
+    bar:s=>wifiUp(s)?'<span class="badge '+(s.onBackup?'warn':'ok')+'">Wi-Fi</span><span class="pd">'+wName(s)+(s.onBackup?' (backup)':'')+'</span>'+
+        (s.rssi?'<span class="pd">'+D.rssi.bar(s)+'</span>':''):
+      D.mode.html(s)});
   def('saved',{label:'Main network',src:ST,html:s=>E(s.ssid||'none')});
   def('saved2',{label:'Backup network',src:ST,html:s=>E(s.backup||'none')});
   def('rssi',{label:'Signal',chip:'Wi-Fi signal',src:ST,html:s=>{ if(!s.linked||!s.rssi) return '—';
@@ -938,7 +953,7 @@ const wuiTiles=(function(){
     return m? m[1]+L(m[2])+L(m[3])+'</span>' : h; },
     bar:s=>s.linked?'<span class="dot '+(s.rssi>=-67?'ok':s.rssi>=-75?'mid':'bad')+'"></span>'+s.rssi+' dBm':'—'});
   def('ap',{label:'Access point',src:ST,html:s=>s.bssid?L(E(s.bssid))+L('channel '+s.channel):'—'});
-  def('addr',{label:'Address',chip:'Wi-Fi address',src:ST,
+  def('addr',{label:'Address in use',chip:'Address in use',src:ST,
     html:s=>(!s.linked&&s.mode=='hotspot')?'<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>':
       '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>',
     bar:s=>E(s.ip)});
@@ -955,7 +970,7 @@ const wuiTiles=(function(){
   function pins(){
     try{
       let p=JSON.parse(localStorage.getItem('pinTiles')||'null');
-      if(!Array.isArray(p)){ p=localStorage.getItem('pinNet')=='1'?['mode','rssi','addr','uptime','ver']:[]; localStorage.setItem('pinTiles',JSON.stringify(p)); localStorage.removeItem('pinNet'); }
+      if(!Array.isArray(p)){ p=localStorage.getItem('pinNet')=='1'?['mode','addr','uptime','ver']:[]; localStorage.setItem('pinTiles',JSON.stringify(p)); localStorage.removeItem('pinNet'); }
       return p;
     }catch(e){ return []; }
   }
@@ -1129,8 +1144,10 @@ const wui={
   async saveAccent(){ const r=await wui.post('/api/settings/ui',{accent:wui.$('wuiAccent').value}); wui.msg(r.ok?'Accent colour saved.':r.text,r.ok); },
   resetAccent(){ wui.$('wuiAccent').value=wui.accentDefault; wui.$('wuiAccentHex').value=wui.accentDefault; wui.previewAccent(); wui.saveAccent(); },
 };
-/* The cards load one after another (Memory: each open request holds a send buffer). */
+/* The cards load one after another (Memory: each open request holds a send buffer),
+   after the page's own data: a page that sets window.wuiPageLoad (a promise) goes first. */
 document.addEventListener('DOMContentLoaded',async()=>{
+  if(window.wuiPageLoad) try{ await window.wuiPageLoad; }catch(e){}
   if(wui.$('wuiSess')){ await wui.loadMe(); wuiEvery(wui.loadMe,5000); }
   if(wui.$('wuiAccent')) await wui.loadAccent();
   if(wui.$('wuiIconCard')) await wui.loadIcon();
@@ -1187,6 +1204,7 @@ async function restoreBackup(f,ui){
   const msg=ui.msg, note=ui.note||(()=>{});
   const post=async(url,data)=>{const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};};
   let b; try{ b=JSON.parse(await f.text()); }catch(e){ msg('That file isn\'t a backup (not readable).',false); return false; }
+  )rawliteral" WEBUI_RESTORE_PREP_JS R"rawliteral(
   if(b.app!==")rawliteral" APP_NAME R"rawliteral("){ msg('That file isn\'t a backup from this kind of device.',false); return false; }
   if(b.format>)rawliteral" WEBUI_BACKUP_FORMAT R"rawliteral(){ msg('That backup is from newer firmware. Update this device first, then restore.',false); return false; }
   let pw=null;

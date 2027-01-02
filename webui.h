@@ -84,7 +84,9 @@ void appSignedOut(int user);                      // sign-out: close live connec
 // while an upload runs: blank it on true, bring it back on false.
 void appUpdating(bool on);
 // A line for the project's own log (e.g. Diagnostics); it is already on the serial
-// port and in the device log.
+// port. With the device log on (WEBUI_LOG_LINES > 0) it gets only the memory notes;
+// with it off, every note (Wi-Fi, updates, restarts, sign-ins, memory). May be called
+// from any task, early in start-up too: keep it short and don't log from inside it.
 void appNote(const String &line);
 // The device name (<name>.local) is set by the project, e.g. from another of its settings:
 // a sentence saying where it comes from. The Network page shows it in place of the name's

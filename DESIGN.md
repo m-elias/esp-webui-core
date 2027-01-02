@@ -35,7 +35,9 @@ shared code, not in one project.
   `wuiTiles.fill(src, data)`. Tapping anywhere on the tile (except a link) pins or
   unpins it. Pinned tiles show as value-only chips under the tabs on every page, in the
   pages' order, so each chip keeps its place (admin, this browser only); tapping a chip unpins it. The
-  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Wi-Fi address").
+  chip's tooltip names it (`chip`, when the tile's label alone is unclear: "Ethernet address").
+  The "In use" tile's chip covers the connection by itself: Ethernet, or Wi-Fi with the
+  network it's on, "(backup)" and the signal. The address in use is its own tile.
 - **Messages** float at the bottom of the screen (`msg()` in /webui.js, using the
   page's `#msg` box): green for done (goes after 4 s), red for a problem (stays until
   tapped). The page never scrolls or jumps to show one; pages don't define their own
@@ -70,6 +72,10 @@ shared code, not in one project.
   typing (the Network page's device-name bug).
 - **Passwords.** Every password field gets a Show button automatically (`/webui.js`);
   don't add your own. New passwords are asked for twice.
+  When one is saved and a blank field keeps it, the empty field shows "Unchanged" as its
+  placeholder (faded). Drop it when blank would mean something else, e.g. the Network
+  page once another network's name is typed. The page is only told that one is saved,
+  never the password.
 - **Enter** moves to the next field in the card, and on the last one presses the
   card's main button.
 - **Numbers** get − / + steppers automatically (`type="number"`).
@@ -101,7 +107,8 @@ shared code, not in one project.
   (ARP) whether anything already answers on it and refuses if so. After connecting
   with a fixed address it checks the gateway answers within 8 s; if not, it uses an
   automatic address until it restarts or the address is saved again, and the page
-  says so. The recovery button's 10-second hold also puts every connection back to
+  says so. The gateway may be blank (no internet needed): no gateway check then, so a
+  wrong address isn't undone by itself. The recovery button's 10-second hold also puts every connection back to
   automatic. A restore applies fixed addresses from the next join, so nothing moves
   half-way through.
 - Signing out all devices also closes their open pages and connections
@@ -163,6 +170,8 @@ shared code, not in one project.
 - **A page loads its data one request after another**, not all at once: each open
   request holds a send buffer, so ten requests together dip memory far lower than the
   same ten in a row (`(async()=>{ await a(); await b(); })()`).
+  A page that loads its own data sets `window.wuiPageLoad` to that chain; the shared
+  cards (sessions, accent, icon) wait for it before they load theirs.
 - **Pages refresh through `wuiEvery(fn, ms, first)`**, never `setInterval`: it waits for
   each answer before the next wait, stops while the tab is hidden and refreshes as soon
   as it's shown again, so a phone in a pocket or a slow answer never piles up requests.
@@ -173,6 +182,13 @@ shared code, not in one project.
   async_tcp has used grows by 256 bytes, with the request that came with it.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
+- **A project without the device log gets every note** through `appNote()` (Wi-Fi,
+  updates, restarts, sign-ins, memory), so its own log shows them beside its traffic.
+- **The restart record keeps where memory was lowest**: what was being answered then
+  (or "between requests"), shown on the Restarts card after the restart.
+- **Wi-Fi's buffers are capped on boards without PSRAM** (`WEBUI_WIFI_BUFS`, default 12
+  receive and 12 send): Arduino allows 32 of each, which a page load over Wi-Fi could
+  turn into a ~55 KB dip. Needs the build to wrap `esp_wifi_init` (README).
 
 ## The plain page (ESP8266)
 

@@ -7,6 +7,10 @@
 //    wired address before touching Wi-Fi. While Ethernet has an address the
 //    Wi-Fi station stays off (two interfaces on one LAN confuse routing) and
 //    any setup hotspot closes (at once if empty, else after HOTSPOT_CLOSE_MS).
+//  - Cable plugged in while Wi-Fi uses a fixed address, on a chip whose Ethernet and
+//    Wi-Fi have different MAC addresses (ESP32-P4): Wi-Fi steps aside for ETH_WAIT_MS.
+//    If the router offers Ethernet that same address, the DHCP client would find it "in
+//    use" (by our own Wi-Fi), refuse it, and never get on Ethernet.
 //  - Ethernet down (no cable, no DHCP): the Wi-Fi rules below apply. No saved
 //    network: the setup hotspot starts after NO_NET_HOTSPOT_MS.
 //  - Saved network (or the built-in WEBUI_DEFAULT_SSID)? Join it. Not joined
@@ -31,12 +35,16 @@
 //    (ARP) whether anything already answers on it and refuses if so. After
 //    connecting with a fixed address it checks the gateway answers; if it
 //    doesn't within 8 s, the device uses an automatic address until it restarts
-//    or the setting is saved again, and the Network page says so.
+//    or the setting is saved again, and the Network page says so. The gateway can be
+//    left blank (own network only, no internet): then there's no such check.
 //  - Strongest access point: when several APs share the network name, join
 //    the strongest. While connected, if the signal is below "Good", scan
 //    every minute and move to an AP that is clearly stronger (roaming; the
 //    ESP32 doesn't do this on its own).
 
+#if !defined(ESP8266)
+#include <soc/soc_caps.h>
+#endif
 #include "devlog.h"
 #include "net.h"
 #include "webui_config.h"
@@ -58,6 +66,28 @@
 #include <esp_netif.h>
 #include <esp_netif_net_stack.h>
 #include <lwip/etharp.h>
+#endif
+
+// Wi-Fi buffers (WEBUI_WIFI_BUFS): Arduino calls esp_wifi_init() with up to 32 dynamic
+// receive and send buffers; the build wraps that call (-Wl,--wrap=esp_wifi_init) so the
+// numbers can be lowered first on boards without PSRAM. A burst then waits for a buffer
+// (or a packet is dropped and sent again) instead of emptying memory.
+#if defined(WEBUI_WRAP_WIFI_INIT) && WEBUI_WIFI_BUFS > 0
+extern "C" esp_err_t __real_esp_wifi_init(const wifi_init_config_t *config);
+extern "C" esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *config) {
+  if (!config || psramFound()) return __real_esp_wifi_init(config);
+  wifi_init_config_t c = *config;
+  const int n = WEBUI_WIFI_BUFS;
+  if (c.dynamic_rx_buf_num == 0 || c.dynamic_rx_buf_num > n) c.dynamic_rx_buf_num = n;
+  if (c.tx_buf_type == 1 && c.dynamic_tx_buf_num > n) c.dynamic_tx_buf_num = n;
+  if (c.rx_ba_win >= c.dynamic_rx_buf_num) c.rx_ba_win = c.dynamic_rx_buf_num / 2;   // must be smaller
+  const esp_err_t e = __real_esp_wifi_init(&c);
+  char b[72];
+  snprintf(b, sizeof b, "buffers: %d receive, %d send at most (no PSRAM)", (int)c.dynamic_rx_buf_num,
+           (int)(c.tx_buf_type == 1 ? c.dynamic_tx_buf_num : c.static_tx_buf_num));
+  devlog::add("wifi", b);
+  return e;
+}
 #endif
 
 namespace net {
@@ -308,7 +338,7 @@ static void applyEthIp() {
 static void startGatewayCheck(bool ethIf) {
   s_gwc = {};
   const Fixed *f = ethIf ? (s_fe.ip ? &s_fe : nullptr) : (s_staFixed ? fixedFor(curSsid()) : nullptr);
-  if (!f || (ethIf ? s_offEth : s_offWifi)) return;
+  if (!f || !f->gw || (ethIf ? s_offEth : s_offWifi)) return;   // no gateway set: nothing to ask
   s_gwc.on = true; s_gwc.eth = ethIf; s_gwc.gw = f->gw; s_gwc.next = millis();
 }
 
@@ -450,6 +480,18 @@ static void enterEthernet(uint32_t now) {
   startMdns();
   startGatewayCheck(true);
 }
+
+#if !WEBUI_ESP8266 && !SOC_WIFI_SUPPORTED
+// Cable in: Wi-Fi off so Ethernet can take an address it also uses (see the top). loop()
+// rejoins the same network if Ethernet has no address after ETH_WAIT_MS.
+static void stepAside(uint32_t now) {
+  logf("Ethernet cable in: Wi-Fi off for up to %lus so Ethernet can get its address", ETH_WAIT_MS / 1000);
+  WiFi.setAutoReconnect(false);
+  wifiDrop(false);
+  s_roamScan = false; s_wifiStarted = false; s_gwc = {};
+  s_mode = Mode::Connecting; s_stateSince = now; s_lostSince = 0;
+}
+#endif
 
 // Ethernet gone: fall back to Wi-Fi (or the hotspot).
 static void leaveEthernet(uint32_t now) {
@@ -686,6 +728,15 @@ void loop() {
   if (ethUp && s_mode != Mode::Ethernet) { enterEthernet(now); return; }
   if (!ethUp && s_mode == Mode::Ethernet) { leaveEthernet(now); return; }
 
+#if !WEBUI_ESP8266 && !SOC_WIFI_SUPPORTED   // else Ethernet has the Wi-Fi's MAC address (eth.cpp): no conflict seen
+  static bool wasLink = false;
+  const bool link = eth::linkUp(), pluggedIn = link && !wasLink;
+  wasLink = link;
+  if (pluggedIn && s_wifiStarted && s_staFixed && (s_mode == Mode::Connected || s_mode == Mode::Connecting)) {
+    stepAside(now); return;
+  }
+#endif
+
   if (s_gwc.on && (int32_t)(now - s_gwc.next) >= 0) gatewayCheck(now);
 
   switch (s_mode) {
@@ -696,10 +747,10 @@ void loop() {
       break;
 
     case Mode::Connecting:
-      if (!s_wifiStarted) {              // start-up: Ethernet had its chance
+      if (!s_wifiStarted) {              // start-up or stepAside(): Ethernet had its chance
         if (now - s_stateSince < ETH_WAIT_MS) break;
         logf("no Ethernet address after %lus", ETH_WAIT_MS / 1000);
-        if (s_ssid.length()) joinFresh(0);
+        if (s_ssid.length()) joinFresh(s_active);   // main at start-up; after stepAside() the one in use
         else { logf("no saved Wi-Fi network"); startHotspot(); }
         break;
       }
@@ -826,8 +877,12 @@ String hotspotSsid() {
   uint8_t mac[6] = {0};
 #if WEBUI_ESP8266
   WiFi.macAddress(mac);
-#else
+  // Chips without their own Wi-Fi (ESP32-P4) have no Wi-Fi address: use the chip's own.
+  // (Not asked for: the refusal logs an error each time, and pages ask every 2 s.)
+#elif SOC_WIFI_SUPPORTED
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#else
+  esp_efuse_mac_get_default(mac);
 #endif
   char buf[24]; snprintf(buf, sizeof(buf), APP_HOTSPOT_PREFIX "%02X%02X", mac[4], mac[5]);
   return buf;
@@ -985,12 +1040,12 @@ String setFixedIp(const String &ssid, bool ethIf, const String &ipS, const Strin
   }
   if (!parseIp(ipS, nf.ip)) return "The address isn't valid (like 192.168.1.50).";
   if (nf.ip) {
-    if (!parseIp(gwS, nf.gw) || !nf.gw) return "Enter the gateway (the router's address, like 192.168.1.1).";
+    if (!parseIp(gwS, nf.gw)) return "The gateway isn't valid (the router's address, like 192.168.1.1). Leave it blank for none.";
     if (!parseIp(maskS, nf.mask) || !nf.mask) return "Enter the subnet mask (usually 255.255.255.0).";
-    if (!parseIp(dnsS, nf.dns)) return "The DNS server isn't valid. Leave it blank to use the gateway.";
+    if (!parseIp(dnsS, nf.dns)) return "The DNS server isn't valid. Leave it blank if unsure.";
     const uint32_t m = ntohl(nf.mask);
     if (m == 0xFFFFFFFF || (m & (~m >> 1))) return "The subnet mask isn't valid (usually 255.255.255.0).";
-    if ((nf.ip & nf.mask) != (nf.gw & nf.mask)) return "The gateway must be on the same network as the address (check the subnet mask).";
+    if (nf.gw && (nf.ip & nf.mask) != (nf.gw & nf.mask)) return "The gateway must be on the same network as the address (check the subnet mask).";
     const uint32_t host = ntohl(nf.ip) & ~m;
     if (host == 0 || host == (~m)) return "That address is reserved on its network; pick another.";
     if (nf.ip == nf.gw) return "The address can't be the gateway's.";

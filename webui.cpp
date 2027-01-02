@@ -212,7 +212,8 @@ static void sendGzipNow(AsyncWebServerRequest *req, const char *type, const char
 // starts the next as each finishes (its connection closes). The ESP8266 runs web callbacks
 // and the loop on one thread, so the loop may send; ESP32 projects leave this off.
 static void sendBusy(AsyncWebServerRequest *r);
-static void turnNote(const String &line) { devlog::add("web", line.c_str()); appNote("web: " + line); }
+static bool inFlight(const AsyncWebServerRequest *r);
+static void turnNote(const String &line) { devlog::add("web", line.c_str()); if (devlog::on()) appNote("web: " + line); }
 #if WEBUI_MAX_SENDING > 0
 struct Turn { const void *req; uint32_t at; };
 static Turn s_sending[WEBUI_MAX_SENDING];
@@ -266,6 +267,10 @@ static void turnsLoop() {}
 
 void sendInTurn(AsyncWebServerRequest *r, std::function<void(AsyncWebServerRequest *)> fn) {
 #if WEBUI_MAX_SENDING > 0
+  // A turn is given back when the request ends, which only guard() sees. A request on a server
+  // of the project's own doesn't pass it, so its turn would stay taken for TURN_MAX_MS and the
+  // third page in 10 s got "busy": those go out straight away.
+  if (!inFlight(r)) { fn(r); return; }
   if (!s_waitCount && roomToSend() && takeTurn(r)) { fn(r); return; }
   if (s_waitCount >= WEBUI_TURN_QUEUE) {
     s_turnFull++;
@@ -396,6 +401,9 @@ static String statusJson() {
   j += "\"mode\":\"" + String(net::modeName()) + "\",";
   j += "\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",";
   j += "\"backup\":\"" + net::jsonEscape(net::backupSsid()) + "\",";
+  // Whether a password is saved, never the password: the Network page shows "Unchanged".
+  j += "\"passSet\":" + String(net::savedPass().length() ? "true" : "false") +
+       ",\"backupPassSet\":" + String(net::backupPass().length() ? "true" : "false") + ",";
   j += "\"active\":\"" + net::jsonEscape(net::activeSsid()) + "\",\"onBackup\":" + String(net::onBackup() ? "true" : "false") + ",";
   j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
   j += "\"host\":\"" + net::hostname() + "\",";
@@ -482,7 +490,7 @@ static void lowCheck(AsyncWebServerRequest *r, const char *when) {
   const String line = "lowest now " + String(m / 1024) + " KB (free " + String(memFree() / 1024) + " KB), " +
                      when + " " + String(r->methodToString()) + " " + r->url();
   devlog::add("memory", line.c_str());
-  appNote("memory: " + line);
+  if (devlog::on()) appNote("memory: " + line);   // without a device log, add() passed it on
 }
 
 // Requests being answered right now (for memory notes: a page load is several at once).
@@ -492,6 +500,10 @@ static Flight s_flight[8];
 static portMUX_TYPE s_flightMux = portMUX_INITIALIZER_UNLOCKED;
 static constexpr uint32_t FLIGHT_MAX_MS = 10000;
 
+static bool inFlight(const AsyncWebServerRequest *r) {
+  for (auto &f : s_flight) if (f.req == r) return true;
+  return false;
+}
 static void flightAdd(AsyncWebServerRequest *r) {
   char w[44];
   snprintf(w, sizeof(w), "%s %s", r->methodToString(), r->url().c_str());
@@ -545,7 +557,7 @@ static bool tooLow(AsyncWebServerRequest *r) {
     const String line = "busy (503) to " + String(r->methodToString()) + " " + r->url() + ": free " + String(f / 1024) +
                         " KB, block " + String(b / 1024) + " KB (" + String(s_busyCount) + " so far)";
     devlog::add("memory", line.c_str());
-    appNote("memory: " + line);
+    if (devlog::on()) appNote("memory: " + line);   // without a device log, add() passed it on
   }
   sendBusy(r);
   return true;
@@ -577,7 +589,7 @@ static void stackCheck(AsyncWebServerRequest *r) {
                       String(CONFIG_ASYNC_TCP_STACK_SIZE) + " bytes used at most, after " +
                       String(r->methodToString()) + " " + r->url();
   devlog::add("memory", line.c_str());
-  appNote("memory: " + line);
+  if (devlog::on()) appNote("memory: " + line);   // without a device log, add() passed it on
 }
 #endif
 

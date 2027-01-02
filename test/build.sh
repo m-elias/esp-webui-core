@@ -8,7 +8,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 # that made the file (WEBUI_SKIP_GZ_CHECK=1 in CI: the device re-checks each copy against its source anyway).
 if [ -z "${WEBUI_SKIP_GZ_CHECK:-}" ]; then python3 "$here/tools/gzip_assets.py" --check; fi
 boards=("$@")
-[ ${#boards[@]} -gt 0 ] || boards=("esp32:esp32:esp32" "esp32:esp32:esp32s3")
+[ ${#boards[@]} -gt 0 ] || boards=("esp8266:esp8266:nodemcuv2:eesz=4M2M")   # 4 MB, 2 MB of it for files
 for ex in "$here"/examples/*/; do
   name=$(basename "$ex")
   work=$(mktemp -d)/$name
@@ -20,7 +20,8 @@ for ex in "$here"/examples/*/; do
     log=$(mktemp)
     case "$b" in
       esp8266:*) extra=() ;;                                  # one app area; the layout is in the board options
-      *)         extra=(--build-property "build.partitions=min_spiffs" --build-property "upload.maximum_size=1966080") ;;
+      *)         extra=(--build-property "build.partitions=min_spiffs" --build-property "upload.maximum_size=1966080"
+                        --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" --build-property "compiler.cpp.extra_flags=-DWEBUI_WRAP_WIFI_INIT") ;;
     esac
     out=$(mktemp -d)
     if arduino-cli compile -b "$b" ${extra[@]+"${extra[@]}"} --output-dir "$out" "$work" >"$log" 2>&1; then

@@ -1,5 +1,8 @@
-// esp-webui-core — wired Ethernet (LAN8720)
+// esp-webui-core — wired Ethernet (an RMII PHY set in board.h: LAN8720, IP101, ...)
 // SPDX-License-Identifier: GPL-3.0-or-later
+#if !defined(ESP8266)
+#include <soc/soc_caps.h>
+#endif
 #include "devlog.h"
 #include "eth.h"
 #include "webui_config.h"
@@ -50,8 +53,11 @@ void begin(const char *hostname) {
   // the same time (net.cpp turns the station off while Ethernet has an
   // address), and with one MAC the router hands out the same IP on either,
   // so <name>.local and bookmarks keep working after a switch.
+  // Not on chips without their own Wi-Fi (ESP32-P4): Ethernet keeps the chip's own address there.
+#if SOC_WIFI_SUPPORTED
   uint8_t mac[6];
   if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) esp_iface_mac_addr_set(mac, ESP_MAC_ETH);
+#endif
   Network.onEvent(onEvent);
   ETH.setHostname(hostname);
   s_started = ETH.begin(ETH_PHY_TYPE_, ETH_PHY_ADDR_, ETH_PHY_MDC_, ETH_PHY_MDIO_, ETH_PHY_POWER_, ETH_CLK_MODE_);

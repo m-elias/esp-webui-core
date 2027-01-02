@@ -27,7 +27,7 @@
 #define BUTTON_PIN -1               // no recovery button
 #endif
 
-// Wired Ethernet when board.h gives the PHY (LAN8720 boards); otherwise Wi-Fi only.
+// Wired Ethernet when board.h gives the PHY (e.g. LAN8720 or IP101 boards); otherwise Wi-Fi only.
 #if defined(ETH_PHY_TYPE_)
 #define WEBUI_ETH 1
 #else
@@ -130,6 +130,16 @@
 #define WEBUI_HOTSPOT_11G 1
 #endif
 
+// Wi-Fi buffers on boards without PSRAM: Arduino lets Wi-Fi take up to 32 receive and
+// 32 send buffers (~1.6 KB each, ~100 KB in all) from free memory in a burst of traffic,
+// e.g. a page load: on the plain ESP32 that emptied memory to a few KB. Capped at this
+// many each (0 = Arduino's own numbers). Needs the build to wrap esp_wifi_init: linker
+// flag -Wl,--wrap=esp_wifi_init and -DWEBUI_WRAP_WIFI_INIT (see README); without them
+// nothing changes. Boards with PSRAM keep Arduino's numbers.
+#ifndef WEBUI_WIFI_BUFS
+#define WEBUI_WIFI_BUFS 12
+#endif
+
 #ifndef WEBUI_ACCENT
 #define WEBUI_ACCENT "#4a8fcc"      // default accent colour (Settings > Appearance)
 #endif
@@ -164,6 +174,20 @@
 // Backup & restore: what the backup holds, in one sentence (Update page).
 #ifndef WEBUI_BACKUP_WHAT
 #define WEBUI_BACKUP_WHAT "One file with this device's settings."
+#endif
+
+// The project's own cards on the Update page (HTML, with a <script> if they need one),
+// shown between the previous version and the backup. The page's $() and msg() are there;
+// run code from window's load event.
+#ifndef WEBUI_UPDATE_CARDS
+#define WEBUI_UPDATE_CARDS ""
+#endif
+
+// Runs right after a backup file is read, before any check, as JS with `b` = the backup.
+// It may change b, e.g. to accept a sister project's backups:
+//   "if(b.app==='Other Device'){ b.app='This Device'; delete b.secrets; }"
+#ifndef WEBUI_RESTORE_PREP_JS
+#define WEBUI_RESTORE_PREP_JS ""
 #endif
 
 // The project's part of a restore, as JS: an async function body run with

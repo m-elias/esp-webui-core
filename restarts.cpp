@@ -1,6 +1,7 @@
 #include "restarts.h"
 #if !defined(ESP8266)
 #include "devlog.h"
+#include "webui.h"
 #include <Preferences.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -9,6 +10,7 @@
 #include <esp_sntp.h>
 #include <esp_app_desc.h>
 #include <esp_core_dump.h>
+#include <esp_memory_utils.h>
 #include <esp_flash.h>
 #include <esp_crc.h>
 #include <time.h>
@@ -29,6 +31,7 @@ struct Rtc {
   char     why[16];    // planned restart: what asked for it
   uint32_t epoch;      // the time (Unix seconds) at the last update, 0 = clock not set
   char     ver[16];    // the firmware version that is running
+  char     lowAt[40];  // what was being answered when free memory was lowest
   uint32_t check;
 };
 static RTC_NOINIT_ATTR Rtc s_rtc;
@@ -42,6 +45,7 @@ struct Rec {             // one restart, as saved
   uint32_t at;           // when it happened (Unix seconds), 0 = not known
   char     crash[200];   // crash report: reason, task, address list (read with the build's .elf)
   char     ver[16];      // firmware that was running when it happened ("" = not known)
+  char     lowAt[40];    // what was being answered when free memory was lowest ("" = nothing)
 };
 static const int KEEP = 5;
 static Rec s_recs[KEEP];
@@ -49,7 +53,7 @@ static int s_n = 0;
 static uint32_t s_lastMs = 0;
 static bool s_atDone = false;          // the newest restart's time is filled in (or known)
 static bool s_sntpChecked = false;
-static const char *KEY = "recs4";      // "recs", "recs2", "recs3" were older layouts
+static const char *KEY = "recs5";      // "recs" … "recs4" were older layouts
 static const uint32_t CLOCK_OK = 1700000000;   // before this, the clock isn't set yet
 
 static void save() {
@@ -66,6 +70,11 @@ static uint32_t sum(const Rtc &r) {
   return h;
 }
 static bool rtcValid() { return s_rtc.magic == MAGIC && s_rtc.check == sum(s_rtc); }
+// The record is written from the main loop (once a second) and from the web server's
+// task (because(): Update, Restart button…). Each change and its check value are made
+// under this lock, so one can't catch the other half-way and wipe the record (a planned
+// restart then showed as "Restarted by the firmware", with no figures).
+static portMUX_TYPE s_rtcMux = portMUX_INITIALIZER_UNLOCKED;
 
 static void rtcStart() {
   memset(&s_rtc, 0, sizeof s_rtc);
@@ -124,12 +133,28 @@ static void readCrash(Rec &r) {
     char a[12];
     snprintf(a, sizeof a, "0x%08lx", (unsigned long)sm->exc_pc);
     c += a;
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
     for (uint32_t i = 0; i < sm->exc_bt_info.depth && i < 16; i++) {
       if (c.length() > sizeof(r.crash) - 13) break;
       snprintf(a, sizeof a, " 0x%08lx", (unsigned long)sm->exc_bt_info.bt[i]);
       c += a;
     }
     if (sm->exc_bt_info.corrupted) c += " (cut)";
+#else
+    // RISC-V chips (P4, C3, ...) save no list of callers: the return address, then every
+    // code address found on the saved stack ("stack:"). Some of those are left over from
+    // earlier calls, so read them as possible callers.
+    snprintf(a, sizeof a, " 0x%08lx", (unsigned long)sm->ex_info.ra);
+    c += a;
+    c += " stack:";
+    const uint32_t *w = (const uint32_t *)sm->exc_bt_info.stackdump;
+    const uint32_t n = min((uint32_t)sizeof(sm->exc_bt_info.stackdump), sm->exc_bt_info.dump_size) / 4;
+    for (uint32_t i = 0; i < n && c.length() <= sizeof(r.crash) - 13; i++) {
+      if (!esp_ptr_executable((const void *)w[i])) continue;
+      snprintf(a, sizeof a, " 0x%08lx", (unsigned long)w[i]);
+      c += a;
+    }
+#endif
     strlcpy(r.crash, c.c_str(), sizeof r.crash);
     devlog::add("crash report", r.crash);
   }
@@ -144,11 +169,19 @@ void begin() {
   const uint8_t reason = (uint8_t)esp_reset_reason();
   Rec now = {};
   now.reason = reason;
-  if (reason != ESP_RST_POWERON && reason != ESP_RST_BROWNOUT && rtcValid()) {
+  // The plain ESP32 often reports a power-up as a watchdog reset (RTCWDT_RTC_RESET),
+  // e.g. when it's plugged back in. A real hang keeps the RTC notes of the run before;
+  // a power-up has none. So a "watchdog" with no notes was the power coming on.
+  if (reason == ESP_RST_WDT && !rtcValid()) {
+    now.reason = ESP_RST_POWERON;
+    devlog::add("restart", "power on (the chip reported it as a watchdog reset)");
+  }
+  if (now.reason != ESP_RST_POWERON && reason != ESP_RST_BROWNOUT && rtcValid()) {
     now.known = 1;
     now.upSec = s_rtc.upSec;
     now.minHeap = s_rtc.minHeap;
     now.minBlock = s_rtc.minBlock;
+    memcpy(now.lowAt, s_rtc.lowAt, sizeof now.lowAt - 1);
     if (reason == ESP_RST_SW) memcpy(now.why, s_rtc.why, sizeof now.why - 1);
     // A planned restart (update, restart button…) that the chip finished with its
     // watchdog reset instead of a clean one (the S3 can, with its screen running): still
@@ -168,6 +201,7 @@ void begin() {
   if (p.isKey("recs")) p.remove("recs");
   if (p.isKey("recs2")) p.remove("recs2");
   if (p.isKey("recs3")) p.remove("recs3");
+  if (p.isKey("recs4")) p.remove("recs4");
   s_n = p.getBytes(KEY, s_recs, sizeof s_recs) / sizeof(Rec);
   if (s_n > KEEP) s_n = KEEP;
   // A new firmware starts a new history: only the restart into it is kept.
@@ -187,9 +221,10 @@ void begin() {
   if (s_n < KEEP) s_n++;
   p.end();
   save();
-  { char b[96];
-    if (now.known) snprintf(b, sizeof b, "%s after %lu s, lowest free memory %lu KB", reasonText(now.reason, now.why),
-                            (unsigned long)now.upSec, (unsigned long)(now.minHeap / 1024));
+  { char b[144];
+    if (now.known) snprintf(b, sizeof b, "%s after %lu s, lowest free memory %lu KB, %s%s", reasonText(now.reason, now.why),
+                            (unsigned long)now.upSec, (unsigned long)(now.minHeap / 1024),
+                            now.lowAt[0] ? "during " : "between requests", now.lowAt);
     else snprintf(b, sizeof b, "%s", reasonText(now.reason, now.why));
     devlog::add("restart", b); }
   rtcStart();
@@ -198,12 +233,26 @@ void begin() {
 void loop() {
   if (millis() - s_lastMs < 1000) return;
   s_lastMs = millis();
-  if (!rtcValid()) rtcStart();
-  s_rtc.upSec = (uint32_t)(esp_timer_get_time() / 1000000);
+  const uint32_t up = (uint32_t)(esp_timer_get_time() / 1000000);
   const uint32_t mh = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   const uint32_t lb = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-  if (mh < s_rtc.minHeap) s_rtc.minHeap = mh;
+  // What the web server was answering around a new low (a page load is several
+  // requests; the oldest is kept). Checked once a second, so a short dip may show the
+  // requests just after it; "" = none, e.g. Wi-Fi traffic between requests. Read
+  // before taking the lock (it takes its own).
+  String w;
+  if (mh < s_rtc.minHeap) {
+    w = webui::requestsNow();
+    const int cut = w.indexOf(" (");
+    if (cut >= 0) w.remove(cut);
+  }
+  portENTER_CRITICAL(&s_rtcMux);
+  if (!rtcValid()) rtcStart();
+  s_rtc.upSec = up;
+  if (mh < s_rtc.minHeap) { s_rtc.minHeap = mh; strlcpy(s_rtc.lowAt, w.c_str(), sizeof s_rtc.lowAt); }
   if (lb < s_rtc.minBlock) s_rtc.minBlock = lb;
+  s_rtc.check = sum(s_rtc);
+  portEXIT_CRITICAL(&s_rtcMux);
 
   // The time, for the record. Devices that don't set their clock themselves get it
   // from the internet here (UTC; pages show it in the browser's own time zone).
@@ -219,20 +268,24 @@ void loop() {
   }
   const time_t t = time(nullptr);
   if (t >= CLOCK_OK) {
+    portENTER_CRITICAL(&s_rtcMux);
     s_rtc.epoch = (uint32_t)t;
+    s_rtc.check = sum(s_rtc);
+    portEXIT_CRITICAL(&s_rtcMux);
     if (!s_atDone) {             // the restart happened about when this run started
       s_atDone = true;
       s_recs[0].at = (uint32_t)t - s_rtc.upSec;
       save();
     }
   }
-  s_rtc.check = sum(s_rtc);
 }
 
 void because(const char *why) {
+  portENTER_CRITICAL(&s_rtcMux);
   if (!rtcValid()) rtcStart();
   strlcpy(s_rtc.why, why, sizeof s_rtc.why);
   s_rtc.check = sum(s_rtc);
+  portEXIT_CRITICAL(&s_rtcMux);
 }
 
 String json() {
@@ -253,7 +306,11 @@ String json() {
       String c = r.crash; c.replace("\\", "/"); c.replace("\"", "'");
       j += ",\"crash\":\"" + c + "\"";
     }
-    if (r.known) j += ",\"up\":" + String(r.upSec) + ",\"min\":" + String(r.minHeap) + ",\"block\":" + String(r.minBlock);
+    if (r.known) {
+      j += ",\"up\":" + String(r.upSec) + ",\"min\":" + String(r.minHeap) + ",\"block\":" + String(r.minBlock);
+      String w = r.lowAt; w.replace("\\", "/"); w.replace("\"", "'");
+      j += ",\"lowAt\":\"" + w + "\"";
+    }
     j += "}";
   }
   j += "]";

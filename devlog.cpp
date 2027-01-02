@@ -1,5 +1,6 @@
 #include "devlog.h"
 #include "webui_config.h"
+#include "webui.h"
 #include "platform.h"
 #if !WEBUI_ESP8266
 #include <freertos/FreeRTOS.h>
@@ -19,6 +20,10 @@ bool on() { return WEBUI_LOG_LINES > 0; }
 
 void add(const char *tag, const char *msg) {
   Serial.printf("[%7.1fs] %s: %s\r\n", millis() / 1000.0, tag, msg);
+#if WEBUI_LOG_LINES == 0
+  // No device log: the project's own log (appNote) gets every note instead.
+  webui::appNote(String(tag) + ": " + msg);
+#endif
 #if WEBUI_LOG_LINES > 0
   char line[LEN];
   snprintf(line, sizeof line, "%s: %s", tag, msg);
