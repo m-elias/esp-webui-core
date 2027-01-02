@@ -174,6 +174,34 @@ shared code, not in one project.
 - **Memory notes say what was going on**: `webui::requestsNow()` lists the requests
   being answered, for a project's own notes on sudden drops.
 
+## The plain page (ESP8266)
+
+An ESP8266 has about 40 KB of memory free, and the shared pages (style sheet, tabs,
+live refresh) take several requests at once. So a small ESP8266 device doesn't use them:
+it has **one plain page of its own**, and takes only the network, sign-in, update and log
+code from here. Use the shared pages on an ESP32, or on an ESP8266 only if the page is
+what the device is for.
+
+- **For setting up and finding faults, not for everyday use.** Everyday control belongs
+  elsewhere (MQTT, Home Assistant). The page has: status, the log, firmware upload, and
+  the name, Wi-Fi and server settings, each with a way back to the built-in value.
+- **One request per page load.** A few lines of style inside the page; no style sheet,
+  fonts, icons or images. The page is sent in pieces, a section at a time.
+- **Nothing refreshes by itself.** The person reloads the page. A form posts, and the
+  answer is a redirect to the page with one note at the top.
+- **Scripts only for what can't be done without one**, inside the page, a few lines each,
+  sending nothing until the person presses something: showing passwords, the Wi-Fi scan
+  and the upload's progress. Every form still works with scripts off.
+- **Every password field has a "Show password" box**, unticked. A saved password is never
+  sent to the page; an empty field keeps it (for Wi-Fi: only for the same network).
+- **Wi-Fi has a Scan button.** It scans only when pressed; a tap on a network fills in its
+  name. Names are set as text, never as HTML.
+- **The server runs only when it may be needed**, and its memory is free otherwise: until
+  set-up is done, for 10 minutes after start-up, while the setup hotspot is open, when
+  the device has lost the server it works for, when asked for (an MQTT message), and for
+  30 minutes after each visit.
+- Sign-in, wording and the rules for what needs the admin are the same as above.
+
 ## Wording
 
 - Plain, short sentences in sentence case. Say what happened or what to do: "Use at
