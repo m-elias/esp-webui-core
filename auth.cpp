@@ -216,6 +216,15 @@ void loop() {
   static bool     wasDown = false;
   static uint32_t downAt = 0;
   bool down = BUTTON_PIN >= 0 && digitalRead(BUTTON_PIN) == LOW;
+  // Low since start-up isn't a press: a shorted or wrongly wired pin, or one a previous
+  // firmware version left held low, must never erase anything. It counts once it's been let go.
+  static bool armed = false;
+  if (!armed) {
+    static bool told = false;
+    if (!down) armed = true;
+    else if (!told) { told = true; logf("recovery button already down at start-up: ignored until it's let go"); }
+    down = false;
+  }
   if (down && !wasDown) {
     downAt = ms;
     logf("BOOT button pressed");

@@ -13,6 +13,7 @@
 // Recovery button (board.h BUTTON_PIN; -1 = none):
 //   hold 10-30 s and let go  clear the admin password, sign everyone out
 //   hold 30 s                erase every setting (factory reset)
+// A pin already low at start-up is ignored until it has been high once.
 #pragma once
 #include <Arduino.h>
 
