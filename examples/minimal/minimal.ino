@@ -1,46 +1,43 @@
-// esp-webui-core minimal example: the shared Wi-Fi, sign-in, Network and Update pages,
-// plus a Status page and a Settings page made of the shared cards.
+// esp-webui-core plain example: Wi-Fi, sign-in, updates and the one plain page, with a
+// Status line and a section of the project's own.
 // The library sits in src/webui (a git submodule in a real project).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app_config.h"
 #include "board.h"
 #include "src/webui/webui.h"
-#include "src/webui/pages.h"
+#include "src/webui/plain.h"
 
-static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD("Status - " APP_NAME) R"rawliteral(
-<body><div class="container">
-  <div id="msg" class="status"></div>
-  <div class="card">)rawliteral" WEBUI_H2 R"rawliteral(Status</h2>
-    <div class="status-item"><span>Uptime</span><span id="up">…</span></div>
-  </div>
-</div>
-<script>
-async function load(){ try{ const s=await (await fetch('/api/status')).json(); document.getElementById('up').textContent=s.uptime+' s'; }catch(e){} }
-load(); setInterval(load,2000);
-</script></body></html>)rawliteral";
+static bool s_led = false;
 
-static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawliteral(
-<body><div class="container">
-  <div id="msg" class="status"></div>
-  <div class="cards">)rawliteral"
-  WEBUI_CARD_ACCENT WEBUI_CARD_ICON WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN WEBUI_CARD_ADMIN_PASSWORD WEBUI_CARD_DEVICE("")
-  R"rawliteral(</div>)rawliteral" WEBUI_RECOVERY_INFO R"rawliteral(
-</div></body></html>)rawliteral";
+void plain::appRows(String &html) { html += row("Light", s_led ? "on" : "off"); }
+
+bool plain::appSection(int i, String &html) {
+  if (i) return false;
+  html = F("<section><h2>Light</h2><form method=post action=/light><button>Switch</button></form></section>");
+  return true;
+}
+
+void plain::appRoutes(AsyncWebServer &s) {
+  s.on("/light", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (plain::isAdmin(r)) {
+      s_led = !s_led;
+      digitalWrite(LED_BUILTIN, s_led ? LOW : HIGH);
+      plain::note(s_led ? "Light on." : "Light off.");
+    }
+    plain::done(r);
+  });
+}
 
 void setup() {
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, HIGH);
   Serial.begin(115200);
   Serial.printf("\r\n" APP_BANNER "  |  " BOARD_NAME "\r\n");
   webui::begin();
-  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, STATUS_PAGE); });
-  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, SETTINGS_PAGE); });
-  webui::start();
+  plain::begin();
 }
 
 void loop() {
   webui::loop();
-#ifdef ESP8266
-  delay(20);               // not shorter: see "The loop on the ESP8266" in the README
-#else
-  delay(2);
-#endif
+  delay(20);               // not shorter: see the README
 }

@@ -28,5 +28,4 @@ jobs:
           grep -v '^#' libraries-esp8266.txt | grep -v '^$' | while read -r lib; do arduino-cli lib install "$lib"; done
           arduino-cli lib list
       - name: Build examples (ESP8266, 4 MB with 2 MB file system)
-        env: { WEBUI_SKIP_GZ_CHECK: "1" }
         run: test/build.sh
